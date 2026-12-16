@@ -187,7 +187,7 @@ impl Screen {
         let g = gap(s) * 1.5;
         let left_w = full.w * 0.42;
         let art_w = left_w - g * 2.0;
-        let bottom = full.h - s.theme.spacing.tab_height - g * 0.5;
+        let list_bottom = full.h - s.theme.spacing.tab_height - g * 0.5 - hint_reserve(s);
         match &m.now {
             Some(now) => {
                 let art_r = Rect::new(g, g * 1.5, art_w, art_w * 9.0 / 16.0);
@@ -197,14 +197,14 @@ impl Screen {
                 let t = transport_rects(s, g, y, Some(art_w));
                 transport(p, s, &t, m.paused, now.row.liked, hits);
             }
-            None => empty(p, s, m, Rect::new(g, g, art_w, bottom - g)),
+            None => empty(p, s, m, Rect::new(g, g, art_w, list_bottom - g)),
         }
-        let panel = Rect::new(left_w, g, full.w - left_w - g, bottom - g);
+        let panel = Rect::new(left_w, g, full.w - left_w - g, list_bottom - g);
         glass(p, s, panel, s.theme.radii.panel * 0.5, 0.45);
         let inner = Rect::new(panel.x + g * 0.6, panel.y + g * 0.6, panel.w - g * 1.2, panel.h - g * 1.2);
         let y = list_header(p, r, s, m, inner.x, inner.y, inner.w, hits);
         list(p, s, m, Rect::new(inner.x, y, inner.w, inner.bottom() - y), false, hits);
-        hints(p, r, s, m, full, full.h - g * 0.5);
+        hints(p, r, s, m, full, full.h - g * 0.5 - hint_reserve(s));
         let gear = small_button(s);
         let at = Rect::new(full.w - g - gear, full.h - g * 0.5 - gear, gear, gear);
         gear_button(p, s, at, hits);
@@ -278,6 +278,10 @@ impl Screen {
 
 fn gap(s: &Skin) -> f32 {
     s.theme.spacing.tab_pad
+}
+
+pub fn hint_reserve(s: &Skin) -> f32 {
+    s.theme.spacing.tab_height
 }
 
 fn line_h(s: &Skin, size: f32) -> f32 {

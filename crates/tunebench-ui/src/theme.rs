@@ -11,9 +11,7 @@ pub fn theme_for(name: &str) -> Theme {
                 .with_name("flat")
                 .with_colours(day.paper, day.ink, day.accent)
         }
-        "neon" => Theme::cinema()
-            .with_name("neon")
-            .with_colours(Theme::cinema().paper, Theme::cinema().ink, Color::new(0.2, 0.95, 0.75, 1.0)),
+        "neon" => neon_theme(),
         "daylight" => Theme::daylight(),
         "compact" => compact(),
         _ => Theme::cinema(),
@@ -152,6 +150,32 @@ fn paper(a: f32) -> Fx {
         tone: Tone::Paper,
         a,
     }
+}
+
+fn neon_theme() -> Theme {
+    let green = Color::new(0.2, 0.95, 0.75, 1.0);
+    let mut t = Theme::cinema();
+    t.name = "neon";
+    t.accent = green;
+    t.glass.tint = 0.03;
+    t.glass.ring_alpha = 0.35;
+    t.glass.ring_width = 2.0;
+    t.focus.glow_alpha = 0.55;
+    t.focus.tab_glow_blur = 44.0;
+    t.focus.button_glow_alpha = 0.7;
+    t.card.dim = 0.2;
+    t.card.accent_ring_alpha = 0.7;
+    t.list.zebra_alpha = 0.09;
+    t.list.focus_glow = 26.0;
+    t.segmented.track_dark = 0.5;
+    t.segmented.selected_ring_alpha = 0.8;
+    t.segmented.focus_glow = 0.8;
+    t.text_input.underline_height = 2.0;
+    t.text_input.glow_blur = 30.0;
+    t.slider.fill_alpha = 1.0;
+    t.slider.thumb_d = 20.0;
+    t.chart.bar_alpha = 0.95;
+    t
 }
 
 fn compact() -> Theme {
