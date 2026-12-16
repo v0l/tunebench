@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use glass_bench::core::gestures::{Pointer, PointerEvent};
+use glass_bench::core::input::Point;
 use glass_bench::core::scale::MIN_TOUCH_DP;
 use glass_bench::{Gpu, Renderer, Skin, Theme};
 use tunebench_ui::app::{Action, View};
@@ -142,4 +144,68 @@ fn an_empty_store_says_to_import_and_lays_out_at_every_size() {
             );
         }
     }
+}
+
+fn first_row(hits: &tunebench_ui::screen::Hits) -> usize {
+    hits.rows.iter().map(|(_, i)| *i).min().unwrap()
+}
+
+fn queue_screen(rows: usize) -> (Renderer, Skin, Screen, Model) {
+    let skin = Skin::new(Theme::cinema());
+    let screen = Screen::new(&skin);
+    let mut m = model(View::Queue, rows, true);
+    m.cursor = 1;
+    (renderer(), skin, screen, m)
+}
+
+fn centre(hits: &tunebench_ui::screen::Hits) -> Point {
+    let (r, _) = hits.rows[hits.rows.len() / 2];
+    Point { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 }
+}
+
+fn settle(screen: &mut Screen) {
+    for _ in 0..600 {
+        screen.step(1.0 / 60.0);
+    }
+}
+
+#[test]
+fn the_wheel_scrolls_the_queue_list_and_the_cursor_row_stays_selected() {
+    let (mut r, skin, mut screen, m) = queue_screen(200);
+    let (_, hits) = screen.paint(&mut r, &skin, &m, 1280.0, 800.0);
+    let before = first_row(&hits);
+    screen.pointer(PointerEvent::Move(centre(&hits)));
+    screen.pointer(PointerEvent::Wheel { dx: 0.0, dy: -6.0, lines: true });
+    settle(&mut screen);
+    let (_, after) = screen.paint(&mut r, &skin, &m, 1280.0, 800.0);
+    assert!(first_row(&after) > before, "wheel left the first row at {before}");
+    assert_eq!(m.cursor, 1);
+    settle(&mut screen);
+    let (_, later) = screen.paint(&mut r, &skin, &m, 1280.0, 800.0);
+    assert_eq!(first_row(&later), first_row(&after), "the list snapped back to the cursor");
+}
+
+#[test]
+fn a_touch_drag_scrolls_and_a_fling_carries_further_then_stops() {
+    let (mut r, skin, mut screen, m) = queue_screen(400);
+    let (_, hits) = screen.paint(&mut r, &skin, &m, 390.0, 844.0);
+    let start = centre(&hits);
+    screen.pointer(PointerEvent::Down(start, Pointer::Touch));
+    let mut y = start.y;
+    for _ in 0..8 {
+        y -= 20.0;
+        screen.pointer(PointerEvent::Move(Point { x: start.x, y }));
+        screen.step(1.0 / 120.0);
+    }
+    let dragged = screen.list_offset();
+    assert!(dragged > 0.0, "a drag did not scroll");
+    screen.pointer(PointerEvent::Up(Point { x: start.x, y }));
+    settle(&mut screen);
+    let flung = screen.list_offset();
+    assert!(flung > dragged * 1.5, "the fling stopped at {flung}, drag was {dragged}");
+    screen.step(1.0 / 60.0);
+    assert_eq!(screen.list_offset(), flung, "the fling never stops");
+    let (_, after) = screen.paint(&mut r, &skin, &m, 390.0, 844.0);
+    assert!(first_row(&after) > 1);
+    assert_eq!(m.cursor, 1);
 }

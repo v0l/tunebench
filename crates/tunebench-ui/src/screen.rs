@@ -1,3 +1,4 @@
+use glass_bench::core::gestures::{Gesture, PointerEvent};
 use glass_bench::core::scale::{COMPACT_WIDTH_DP, MIN_TOUCH_DP};
 use glass_bench::render::Renderer;
 use glass_bench::ui::{
@@ -135,6 +136,14 @@ impl Screen {
 
     pub fn settled(&self) -> bool {
         self.toasts.is_settled() && self.tabs.is_settled()
+    }
+
+    pub fn pointer(&mut self, _ev: PointerEvent) -> Vec<Gesture> {
+        vec![]
+    }
+
+    pub fn list_offset(&self) -> f32 {
+        0.0
     }
 
     pub fn skin(&self) -> &Skin {
