@@ -8,9 +8,10 @@ pub enum Key {
     AudioOutput,
     ImportPath,
     LogLevel,
+    LogKeepFiles,
 }
 
-pub const ALL: [Key; 4] = [Key::Volume, Key::AudioOutput, Key::ImportPath, Key::LogLevel];
+pub const ALL: [Key; 5] = [Key::Volume, Key::AudioOutput, Key::ImportPath, Key::LogLevel, Key::LogKeepFiles];
 
 pub const SEED_FILE: &str = "tunebench.toml.seed";
 pub const SEEDED_KEY: &str = "seeded_from";
@@ -23,6 +24,7 @@ impl Key {
             Key::AudioOutput => "audio_output",
             Key::ImportPath => "import_path",
             Key::LogLevel => "log_level",
+            Key::LogKeepFiles => "log_keep_files",
         }
     }
 
@@ -32,13 +34,14 @@ impl Key {
             Key::AudioOutput => "audio output device id from the Audio settings, empty for the system default",
             Key::ImportPath => "subscriptions file that Import in settings reads",
             Key::LogLevel => "log level: off, error, warn, info, debug or trace, or a module spec like info,lumina_video_core=debug",
+            Key::LogKeepFiles => "rotated log files to keep; empty means derived from the measured log (see tunebench log stats)",
         }
     }
 
     pub fn default_value(self) -> &'static str {
         match self {
             Key::Volume => "100",
-            Key::AudioOutput | Key::ImportPath => "",
+            Key::AudioOutput | Key::ImportPath | Key::LogKeepFiles => "",
             Key::LogLevel => "info",
         }
     }
@@ -61,6 +64,13 @@ impl Key {
                 .map(|_| ())
                 .ok_or_else(|| format!("volume wants a whole number from 0 to 100, got {value:?}")),
             Key::LogLevel => level_ok(value),
+            Key::LogKeepFiles if value.is_empty() => Ok(()),
+            Key::LogKeepFiles => value
+                .parse::<usize>()
+                .ok()
+                .filter(|v| *v > 0)
+                .map(|_| ())
+                .ok_or_else(|| format!("log_keep_files wants a whole number above 0, or empty for the measured value, got {value:?}")),
             Key::AudioOutput | Key::ImportPath => Ok(()),
         }
     }

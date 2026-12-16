@@ -19,6 +19,7 @@ pub enum Cmd {
     ConfigExport,
     ConfigImport { file: PathBuf },
     LogCanary { secret: String, url: String },
+    LogStats,
 }
 
 pub const USAGE: &str = "usage:
@@ -46,6 +47,9 @@ pub const USAGE: &str = "usage:
       print the last N lines of the current log (default 50)
   tunebench log export <file>
       write every kept log file, oldest first, into one file
+  tunebench log stats
+      measure the kept log (lines, bytes per line, lines per minute, largest
+      minute and session) and print the rotation size and kept count derived from it
   tunebench log level [spec]
       print or set the stored log level (off, error, warn, info, debug, trace,
       or per module like info,lumina_video_core=debug); TUNEBENCH_LOG overrides it
@@ -105,6 +109,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         }),
         ["refresh"] => Ok(Cmd::Refresh),
         ["log", "path"] => Ok(Cmd::LogPath),
+        ["log", "stats"] => Ok(Cmd::LogStats),
         ["log", "tail"] => Ok(Cmd::LogTail { lines: DEFAULT_TAIL }),
         ["log", "tail", n] => n
             .parse()

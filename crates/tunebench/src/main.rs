@@ -41,13 +41,14 @@ fn describe(cmd: &Cmd) -> &'static str {
         Cmd::ConfigExport => "config export",
         Cmd::ConfigImport { .. } => "config import",
         Cmd::LogCanary { .. } => "log canary",
+        Cmd::LogStats => "log stats",
     }
 }
 
 fn logs_session(cmd: &Cmd) -> bool {
     !matches!(
         cmd,
-        Cmd::Version | Cmd::Help | Cmd::LogPath | Cmd::LogTail { .. } | Cmd::LogExport { .. }
+        Cmd::Version | Cmd::Help | Cmd::LogPath | Cmd::LogTail { .. } | Cmd::LogExport { .. } | Cmd::LogStats
     )
 }
 
@@ -60,9 +61,15 @@ fn run(cmd: Cmd) -> Result<(), String> {
     let stored_level = store
         .as_ref()
         .and_then(|s| config::get(s, Key::LogLevel).ok());
-    if logs_session(&cmd) {
-        logging::start(&dir, stored_level, console_level(&cmd))?;
-    }
+    let stored_keep = store
+        .as_ref()
+        .and_then(|s| config::get(s, Key::LogKeepFiles).ok())
+        .and_then(|v| v.parse().ok());
+    let rotation = if logs_session(&cmd) {
+        Some(logging::start(&dir, stored_level, stored_keep, console_level(&cmd))?)
+    } else {
+        None
+    };
     if let Some(s) = store.as_ref() {
         if let Err(e) = logging::redactor().hide_channels_of(s) {
             log::warn!("cannot read channel names to hide from the log: {e}");
@@ -73,6 +80,9 @@ fn run(cmd: Cmd) -> Result<(), String> {
         if logs_session(&cmd) {
             logging::startup_block(&dir, s, describe(&cmd));
         }
+    }
+    if let Some(r) = &rotation {
+        log::info!("log rotation: {}", r.describe());
     }
     match cmd {
         Cmd::Version => {
@@ -110,6 +120,7 @@ fn run(cmd: Cmd) -> Result<(), String> {
         Cmd::ConfigExport => commands::config_export(need(&store)?),
         Cmd::ConfigImport { file } => commands::config_import(need(&store)?, &file),
         Cmd::LogCanary { secret, url } => commands::log_canary(&secret, &url),
+        Cmd::LogStats => commands::log_stats(&dir, need(&store)?),
     }
 }
 

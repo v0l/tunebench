@@ -138,4 +138,8 @@ impl Player {
     pub fn first_sound(&self) -> Option<Duration> {
         self.first_sound
     }
+
+    pub fn decoded_to_end(&self) -> bool {
+        self.ended || self.handle.status().ended
+    }
 }

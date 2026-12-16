@@ -6,17 +6,82 @@ use flexi_logger::{
     Cleanup, Criterion, DeferredNow, Duplicate, FileSpec, LogSpecification, Logger, LoggerHandle,
     Naming, WriteMode,
 };
+use tunebench_core::logvolume::{BURST_WINDOW, Volume, volume};
 use tunebench_core::redact::Redactor;
 
 pub const LEVEL_VAR: &str = "TUNEBENCH_LOG";
 pub const LOG_DIR: &str = "logs";
 pub const BASENAME: &str = "tunebench";
 pub const SUFFIX: &str = "log";
-pub const ROTATE_AT_BYTES: u64 = 4 * 1024 * 1024;
-pub const KEEP_FILES: usize = 5;
 
 static HANDLE: OnceLock<LoggerHandle> = OnceLock::new();
 static REDACTOR: OnceLock<Redactor> = OnceLock::new();
+
+pub const MINUTES_PER_HOUR: u64 = 60;
+pub const MINUTES_PER_DAY: f64 = 1440.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotationPlan {
+    pub rotate_at: Option<u64>,
+    pub keep: Option<usize>,
+    pub derived_keep: Option<usize>,
+    pub measured: Option<Volume>,
+}
+
+impl RotationPlan {
+    pub fn describe(&self) -> String {
+        match (&self.measured, self.rotate_at) {
+            (Some(v), Some(at)) => format!(
+                "rotate at {at} bytes (an hour at the largest measured minute, {} bytes), keep {} old files ({}; one day of use at the measured {:.1} lines per minute of {:.0} bytes); measured {} lines over {} s in {} sessions",
+                v.largest_minute_bytes,
+                self.keep.map(|k| k.to_string()).unwrap_or("all".into()),
+                if self.keep == self.derived_keep { "derived" } else { "set by log_keep_files" },
+                v.lines_per_minute,
+                v.bytes_per_line,
+                v.lines,
+                v.span.as_secs(),
+                v.sessions
+            ),
+            _ => format!(
+                "not rotated yet: the kept log spans {} s, under the one minute window the burst is measured over",
+                self.measured.as_ref().map(|v| v.span.as_secs()).unwrap_or(0)
+            ),
+        }
+    }
+}
+
+pub fn plan_from(measured: Option<Volume>, stored_keep: Option<usize>) -> RotationPlan {
+    let rotate_at = measured
+        .as_ref()
+        .filter(|v| v.span >= BURST_WINDOW)
+        .map(|v| v.largest_minute_bytes as u64 * MINUTES_PER_HOUR)
+        .filter(|b| *b > 0);
+    let derived_keep = match (&measured, rotate_at) {
+        (Some(v), Some(at)) => {
+            let per_day = v.lines_per_minute * v.bytes_per_line * MINUTES_PER_DAY;
+            Some((per_day / at as f64).ceil().max(1.0) as usize)
+        }
+        _ => None,
+    };
+    RotationPlan {
+        rotate_at,
+        keep: stored_keep.or(derived_keep),
+        derived_keep,
+        measured,
+    }
+}
+
+pub fn measure(config_dir: &Path) -> Option<Volume> {
+    let text: String = files(config_dir)
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .collect();
+    volume(&text)
+}
+
+pub fn plan(config_dir: &Path, stored_keep: Option<usize>) -> RotationPlan {
+    plan_from(measure(config_dir), stored_keep)
+}
 
 pub fn redactor() -> &'static Redactor {
     REDACTOR.get_or_init(Redactor::new)
@@ -75,24 +140,24 @@ pub fn spec_from(env: Option<String>, stored: Option<String>) -> String {
         .unwrap_or_else(|| tunebench_core::config::Key::LogLevel.default_value().to_string())
 }
 
-pub fn start(config_dir: &Path, stored_level: Option<String>, console: Duplicate) -> Result<(), String> {
+pub fn start(config_dir: &Path, stored_level: Option<String>, stored_keep: Option<usize>, console: Duplicate) -> Result<RotationPlan, String> {
     let spec = spec_from(std::env::var(LEVEL_VAR).ok(), stored_level);
     let spec = LogSpecification::parse(&spec)
         .or_else(|_| LogSpecification::parse(tunebench_core::config::Key::LogLevel.default_value()))
         .map_err(|e| e.to_string())?;
-    let handle = Logger::with(spec)
-        .log_to_file(
-            FileSpec::default()
-                .directory(dir(config_dir))
-                .basename(BASENAME)
-                .suffix(SUFFIX)
-                .suppress_timestamp(),
-        )
-        .rotate(
-            Criterion::Size(ROTATE_AT_BYTES),
-            Naming::Numbers,
-            Cleanup::KeepLogFiles(KEEP_FILES),
-        )
+    let rotation = plan(config_dir, stored_keep);
+    let logger = Logger::with(spec).log_to_file(
+        FileSpec::default()
+            .directory(dir(config_dir))
+            .basename(BASENAME)
+            .suffix(SUFFIX)
+            .suppress_timestamp(),
+    );
+    let logger = match (rotation.rotate_at, rotation.keep) {
+        (Some(at), Some(keep)) => logger.rotate(Criterion::Size(at), Naming::Numbers, Cleanup::KeepLogFiles(keep)),
+        _ => logger.rotate(Criterion::Size(u64::MAX), Naming::Numbers, Cleanup::Never),
+    };
+    let handle = logger
         .append()
         .format_for_files(flexi_logger::detailed_format)
         .format_for_stderr(flexi_logger::default_format)
@@ -103,7 +168,7 @@ pub fn start(config_dir: &Path, stored_level: Option<String>, console: Duplicate
         .map_err(|e| format!("cannot start the log in {}: {e}", dir(config_dir).display()))?;
     let _ = HANDLE.set(handle);
     install_panic_hook();
-    Ok(())
+    Ok(rotation)
 }
 
 pub fn set_level(spec: &str) -> Result<(), String> {
@@ -219,6 +284,24 @@ pub fn audio_devices() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rotation_size_is_an_hour_at_the_largest_minute_and_the_kept_count_holds_a_day() {
+        assert_eq!(plan_from(None, None).rotate_at, None);
+        assert_eq!(plan_from(None, Some(3)).keep, Some(3));
+        let text = "[2026-12-16 13:00:00.000000 +00:00] INFO a starting: window\n\
+[2026-12-16 13:00:30.000000 +00:00] INFO b\n\
+[2026-12-16 13:05:00.000000 +00:00] INFO c\n\
+[2026-12-16 13:06:00.000000 +00:00] INFO d starting: refresh\n";
+        let v = volume(text).unwrap();
+        let p = plan_from(Some(v.clone()), None);
+        let at = v.largest_minute_bytes as u64 * MINUTES_PER_HOUR;
+        assert_eq!(p.rotate_at, Some(at));
+        let per_day = v.lines_per_minute * v.bytes_per_line * MINUTES_PER_DAY;
+        assert_eq!(p.derived_keep, Some((per_day / at as f64).ceil() as usize));
+        assert_eq!(p.keep, p.derived_keep);
+        assert_eq!(plan_from(Some(v), Some(9)).keep, Some(9));
+    }
 
     #[test]
     fn the_level_comes_from_the_environment_then_the_store_then_the_default() {

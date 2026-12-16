@@ -108,6 +108,35 @@ pub fn config_import(store: &Store, file: &Path) -> Result<(), String> {
     Ok(())
 }
 
+pub fn log_stats(dir: &Path, store: &Store) -> Result<(), String> {
+    logging::flush();
+    let stored = config::get(store, Key::LogKeepFiles)?.parse().ok();
+    let plan = logging::plan(dir, stored);
+    let Some(v) = plan.measured.as_ref() else {
+        println!("no log lines yet in {}", logging::dir(dir).display());
+        return Ok(());
+    };
+    println!("lines: {}", v.lines);
+    println!("bytes: {}", v.bytes);
+    println!("span: {} s in {} sessions", v.span.as_secs(), v.sessions);
+    println!("bytes per line: {:.0}", v.bytes_per_line);
+    println!("lines per minute: {:.1}", v.lines_per_minute);
+    println!("largest one minute burst: {} bytes", v.largest_minute_bytes);
+    println!("largest session: {} bytes", v.largest_session_bytes);
+    println!(
+        "rotate at: {} bytes",
+        plan.rotate_at.map(|b| b.to_string()).unwrap_or("not yet".into())
+    );
+    println!(
+        "keep files: {} (derived {}, {} {})",
+        plan.keep.map(|k| k.to_string()).unwrap_or("all".into()),
+        plan.derived_keep.map(|k| k.to_string()).unwrap_or("none yet".into()),
+        Key::LogKeepFiles.name(),
+        stored.map(|k: usize| k.to_string()).unwrap_or("not set".into())
+    );
+    Ok(())
+}
+
 pub fn log_canary(secret: &str, url: &str) -> Result<(), String> {
     let routes = ["info", "warn", "error", "span", "chain", "tracing", "panic"];
     log::info!("canary info: channel {secret} at {url}");

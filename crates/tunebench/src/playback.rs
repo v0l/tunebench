@@ -1,6 +1,7 @@
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use tunebench_core::progress::Progress;
 use tunebench_core::store::Track;
 use tunebench_core::timing::Deadline;
 use tunebench_core::ytdlp::{self, ResolveError, Resolved};
@@ -44,6 +45,18 @@ pub struct LuminaPlayback {
     pub measured: Vec<Measured>,
     timings: Timings,
     start_span: Option<tunebench_core::span::Span>,
+    playing: Option<Playing>,
+}
+
+struct Playing {
+    video_id: String,
+    attempt: u32,
+    from_ms: i64,
+    progress: Progress,
+}
+
+fn attempt_after_stall(attempt: u32, from_ms: i64, stuck_at_ms: i64) -> u32 {
+    if stuck_at_ms > from_ms { 1 } else { attempt }
 }
 
 impl LuminaPlayback {
@@ -59,7 +72,12 @@ impl LuminaPlayback {
             measured: Vec::new(),
             timings,
             start_span: None,
+            playing: None,
         }
+    }
+
+    pub fn set_timings(&mut self, timings: Timings) {
+        self.timings = timings;
     }
 
     fn resolve(&mut self, video_id: String, from_ms: i64, attempt: u32) {
@@ -115,10 +133,14 @@ impl Playback for LuminaPlayback {
         self.pending = None;
         self.pending_reopen = None;
         self.start_span = None;
+        self.playing = None;
     }
 
     fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
+        if let Some(p) = self.playing.as_mut() {
+            p.progress.restart(Instant::now());
+        }
         if let Some(p) = self.player.as_mut() {
             p.set_paused(paused);
         }
@@ -126,6 +148,9 @@ impl Playback for LuminaPlayback {
 
     fn seek_ms(&mut self, to_ms: i64) {
         self.position_ms = to_ms;
+        if let Some(p) = self.playing.as_mut() {
+            p.progress.restart(Instant::now());
+        }
         if let Some(p) = self.player.as_ref() {
             p.seek(Duration::from_millis(to_ms.max(0) as u64));
         }
@@ -178,13 +203,25 @@ impl Playback for LuminaPlayback {
                 match ev {
                     PlayerEvent::FirstSound { after } => {
                         self.measured.push(Measured::FirstSound(after, true));
-                        self.pending_reopen = None;
+                        if let Some(o) = self.pending_reopen.take() {
+                            self.playing = Some(Playing {
+                                video_id: o.video_id,
+                                attempt: o.attempt,
+                                from_ms: o.from_ms,
+                                progress: Progress::new(self.position_ms, Instant::now()),
+                            });
+                        }
                         if let Some(s) = self.start_span.take() {
                             s.ok(&format!("first sound {} ms after open", after.as_millis()));
                         }
                         self.events.push(PlaybackEvent::Started);
                     }
-                    PlayerEvent::Position(pos) => self.position_ms = pos.as_millis() as i64,
+                    PlayerEvent::Position(pos) => {
+                        self.position_ms = pos.as_millis() as i64;
+                        if let Some(p) = self.playing.as_mut() {
+                            p.progress.see(self.position_ms, Instant::now());
+                        }
+                    }
                     PlayerEvent::Ended => self.events.push(PlaybackEvent::Ended),
                     PlayerEvent::Failed(e) => {
                         let e = redact_urls(&e);
@@ -237,12 +274,54 @@ impl Playback for LuminaPlayback {
                 });
             }
         }
+        let limit = self.timings.first_sound.limit;
+        let mid_track_stall = !self.paused
+            && reopen.is_none()
+            && self.player.as_ref().is_some_and(|p| !p.decoded_to_end())
+            && self
+                .playing
+                .as_ref()
+                .is_some_and(|p| p.progress.stalled(Instant::now(), limit));
+        if mid_track_stall && let Some(p) = self.playing.take() {
+            let at = p.progress.position_ms();
+            let attempt = attempt_after_stall(p.attempt, p.from_ms, at);
+            let cause = format!(
+                "position stuck at {at} ms for {} ms, over the first sound deadline {}",
+                p.progress.stalled_for(Instant::now()).as_millis(),
+                self.timings.first_sound.describe()
+            );
+            if attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
+                log::warn!("{} stalled mid track: {cause}; reopening from {at} ms", p.video_id);
+                reopen = Some((p.video_id, at, attempt + 1));
+            } else {
+                log::warn!("{} stalled mid track again: {cause}; giving up", p.video_id);
+                self.player = None;
+                self.events.push(PlaybackEvent::Failed {
+                    unavailable: false,
+                    reason: format!("the stream stopped: {cause}"),
+                });
+            }
+        }
         if let Some((id, from, attempt)) = reopen {
             log::info!("reopening {id}: attempt {attempt} with a fresh link");
             self.player = None;
             self.start_span = None;
+            self.playing = None;
             self.resolve(id, from, attempt);
         }
         std::mem::take(&mut self.events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stall_after_progress_earns_a_fresh_reopen_but_a_stall_where_it_reopened_does_not() {
+        assert_eq!(attempt_after_stall(2, 0, 63_673), 1);
+        assert_eq!(attempt_after_stall(2, 63_673, 63_673), 2);
+        assert_eq!(attempt_after_stall(1, 63_673, 90_000), 1);
+        assert!(attempt_after_stall(2, 63_673, 63_673) > ytdlp::REOPENS_AFTER_REFUSAL);
     }
 }

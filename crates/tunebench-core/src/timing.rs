@@ -11,14 +11,6 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
         "REOPENS_AFTER_REFUSAL",
         "googlevideo refuses single requests with 403 (measured 2 of about 45 opens, 0 of 30 repeats on the same URLs), so one fresh resolve and reopen is tried before a track is shown as unavailable",
     ),
-    (
-        "ROTATE_AT_BYTES",
-        "log file rotation size; measured at info: import, refresh, two short window sessions and a db check wrote 114 lines, 17 KB, so 4 MiB holds a few hundred sessions per file",
-    ),
-    (
-        "KEEP_FILES",
-        "rotated log files kept beside the current one; with ROTATE_AT_BYTES this bounds the log folder at 24 MiB",
-    ),
     ("DEFAULT_TAIL", "lines printed by log tail when no count is given, a terminal screen"),
     ("SEEK_STEP_S", "seek step of the comma and full stop keys, a design choice like a remote's skip button"),
     ("VOLUME_STEP", "volume step of the minus and equals keys in percent, a design choice"),
@@ -29,6 +21,9 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
     ("ROOT", "navigation stack id of the settings root, an enum value"),
     ("PAGE", "navigation stack id of a settings page, an enum value"),
     ("H", "milliseconds in an hour, a unit fact"),
+    ("MINUTES_PER_HOUR", "a unit fact; the log file holds an hour at the largest measured minute"),
+    ("MINUTES_PER_DAY", "a unit fact; the kept log files hold a day of use at the measured rate"),
+    ("BURST_WINDOW", "one minute, the unit the log burst is measured in; rotation is an hour of the worst minute"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

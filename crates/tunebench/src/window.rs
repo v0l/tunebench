@@ -532,7 +532,9 @@ impl Ui {
     }
 
     fn record_measurements(&mut self) {
+        let mut recorded = false;
         for m in self.app.player.measured.drain(..) {
+            recorded = true;
             let (kind, took, ok) = match m {
                 Measured::Resolve(t, ok) => (Kind::Resolve, t, ok),
                 Measured::FirstSound(t, ok) => (Kind::FirstSound, t, ok),
@@ -542,6 +544,12 @@ impl Ui {
             }
             if kind == Kind::FirstSound {
                 log::info!("first sound {} ms", took.as_millis());
+            }
+        }
+        if recorded {
+            match timings(&self.app.store) {
+                Ok(t) => self.app.player.set_timings(t),
+                Err(e) => log::warn!("cannot read the measured deadlines: {e}"),
             }
         }
     }
