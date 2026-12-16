@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use glass_bench::core::gestures::{Pointer, PointerEvent};
+use glass_bench::render::Quality;
+use glass_bench::render::governor::Ladder;
 use glass_bench::core::input::Point;
 use glass_bench::core::scale::MIN_TOUCH_DP;
 use glass_bench::{Gpu, Renderer, Skin, Theme};
@@ -208,4 +210,31 @@ fn a_touch_drag_scrolls_and_a_fling_carries_further_then_stops() {
     let (_, after) = screen.paint(&mut r, &skin, &m, 390.0, 844.0);
     assert!(first_row(&after) > 1);
     assert_eq!(m.cursor, 1);
+}
+
+#[test]
+fn the_last_row_reaches_the_anchor_line_and_a_long_queue_builds_only_visible_rows_inside_the_frame_budget() {
+    let rows = 5000;
+    let (mut r, skin, mut screen, m) = queue_screen(rows);
+    let (w, h) = (390.0, 844.0);
+    let (_, hits) = screen.paint(&mut r, &skin, &m, w, h);
+    screen.pointer(PointerEvent::Move(centre(&hits)));
+    let budget = std::time::Duration::from_secs_f32(Ladder::new(Quality::High).interval_ms() / 1000.0);
+    let mut worst = std::time::Duration::ZERO;
+    for _ in 0..30 {
+        screen.pointer(PointerEvent::Wheel { dx: 0.0, dy: -40.0, lines: true });
+        screen.step(1.0 / 60.0);
+        let t = std::time::Instant::now();
+        let (_, hits) = screen.paint(&mut r, &skin, &m, w, h);
+        worst = worst.max(t.elapsed());
+        assert!(hits.rows.len() < 20, "{} rows built of {rows}", hits.rows.len());
+    }
+    assert!(worst < budget * 20, "paint took {worst:?} against a frame of {budget:?}");
+    screen.pointer(PointerEvent::Wheel { dx: 0.0, dy: -1.0e7, lines: false });
+    settle(&mut screen);
+    let (_, end) = screen.paint(&mut r, &skin, &m, w, h);
+    let last = end.rows.iter().find(|(_, i)| *i == rows - 1).expect("last row not reachable").0;
+    let list_top = end.rows.iter().map(|(r, _)| r.y).fold(f32::MAX, f32::min);
+    assert!(last.y > list_top + last.h * 2.0, "the last row stops at the top of the list");
+    assert!(last.bottom() < h, "the last row is cut off");
 }

@@ -1,4 +1,6 @@
-use glass_bench::core::gestures::{Gesture, PointerEvent};
+use glass_bench::core::gestures::{Gesture, Gestures, PointerEvent};
+use glass_bench::core::scroll::{Axis, FocusVia};
+use glass_bench::ui::ScrollController;
 use glass_bench::core::scale::{COMPACT_WIDTH_DP, MIN_TOUCH_DP};
 use glass_bench::render::Renderer;
 use glass_bench::ui::{
@@ -110,7 +112,51 @@ pub fn waited(published_ms: i64, now_ms: i64) -> String {
     }
 }
 
+pub struct ListScroll {
+    ctl: ScrollController,
+    area: Rect,
+    factor: f32,
+    followed: Option<(View, usize)>,
+}
+
+impl ListScroll {
+    fn new(s: &Skin) -> ListScroll {
+        ListScroll {
+            ctl: ScrollController::new(&s.theme, Axis::Vertical).anchored(s.theme.spacing.scroll_anchor),
+            area: Rect::new(0.0, 0.0, 0.0, 0.0),
+            factor: 1.0,
+            followed: None,
+        }
+    }
+
+    fn sync(&mut self, view: View, cursor: usize, metrics: &ListMetrics, area: Rect) {
+        self.area = area;
+        let viewport = area.h;
+        let trailing = self.ctl.scroller().config().target.trailing_for(metrics.row_h(), viewport);
+        self.ctl.scroller_mut().set_insets(0.0, trailing);
+        self.ctl.set_extent(metrics.content_height(), viewport);
+        if self.followed != Some((view, cursor)) {
+            self.followed = Some((view, cursor));
+            self.ctl.follow_row(metrics.row_top(cursor), metrics.row_h(), FocusVia::Key);
+        }
+    }
+
+    fn gesture(&mut self, g: Gesture) {
+        let f = self.factor.max(f32::EPSILON);
+        let g = match g {
+            Gesture::Wheel { dx, dy, at } => Gesture::Wheel { dx: dx / f, dy: dy / f, at },
+            Gesture::Drag { dx, dy, at } => Gesture::Drag { dx: dx / f, dy: dy / f, at },
+            other => other,
+        };
+        let a = self.area;
+        let area = Rect::new(a.x * f, a.y * f, a.w * f, a.h * f);
+        self.ctl.gesture(&g, area);
+    }
+}
+
 pub struct Screen {
+    list: ListScroll,
+    gestures: Gestures,
     toasts: ToastStack,
     tabs: SegmentedState,
     skin: Skin,
@@ -119,6 +165,8 @@ pub struct Screen {
 impl Screen {
     pub fn new(s: &Skin) -> Screen {
         Screen {
+            list: ListScroll::new(s),
+            gestures: Gestures::new(scale_for(1280.0, 800.0), 1280.0),
             toasts: ToastStack::new(&s.theme, toast_config()),
             tabs: SegmentedState::new(&s.theme, 3, 0),
             skin: *s,
@@ -132,18 +180,24 @@ impl Screen {
     pub fn step(&mut self, dt: f32) {
         self.toasts.step(dt);
         self.tabs.step(dt);
+        self.list.ctl.step(dt);
+        self.gestures.tick(dt);
     }
 
     pub fn settled(&self) -> bool {
-        self.toasts.is_settled() && self.tabs.is_settled()
+        self.toasts.is_settled() && self.tabs.is_settled() && !self.list.ctl.is_moving()
     }
 
-    pub fn pointer(&mut self, _ev: PointerEvent) -> Vec<Gesture> {
-        vec![]
+    pub fn pointer(&mut self, ev: PointerEvent) -> Vec<Gesture> {
+        let out = self.gestures.handle(ev);
+        for g in &out {
+            self.list.gesture(*g);
+        }
+        out
     }
 
     pub fn list_offset(&self) -> f32 {
-        0.0
+        self.list.ctl.scroller().display_offset()
     }
 
     pub fn skin(&self) -> &Skin {
@@ -159,6 +213,8 @@ impl Screen {
         h: f32,
     ) -> (Painter, Hits) {
         let sc = scale_for(w, h);
+        self.gestures.set_scale(sc, w);
+        self.list.factor = sc.factor;
         let mut p = Painter::new(w, h);
         let mut hits = Hits::default();
         backdrop(&mut p, s, m.now.as_ref().map(|n| &n.row), Rect::new(0.0, 0.0, w, h));
@@ -212,7 +268,7 @@ impl Screen {
         glass(p, s, panel, s.theme.radii.panel * 0.5, 0.45);
         let inner = Rect::new(panel.x + g * 0.6, panel.y + g * 0.6, panel.w - g * 1.2, panel.h - g * 1.2);
         let y = list_header(p, r, s, m, inner.x, inner.y, inner.w, hits);
-        list(p, s, m, Rect::new(inner.x, y, inner.w, inner.bottom() - y), false, hits);
+        list(p, s, m, &mut self.list, Rect::new(inner.x, y, inner.w, inner.bottom() - y), false, hits);
         hints(p, r, s, m, full, full.h - g * 0.5 - hint_reserve(s));
         let gear = small_button(s);
         let at = Rect::new(full.w - g - gear, full.h - g * 0.5 - gear, gear, gear);
@@ -256,7 +312,7 @@ impl Screen {
         let body = Rect::new(g, top, full.w - g * 2.0, full.h - top - g);
         if m.view != View::Playing {
             let y = list_header(p, r, s, m, body.x, body.y, body.w, hits);
-            list(p, s, m, Rect::new(body.x, y, body.w, body.bottom() - y), true, hits);
+            list(p, s, m, &mut self.list, Rect::new(body.x, y, body.w, body.bottom() - y), true, hits);
             return;
         }
         let Some(now) = &m.now else {
@@ -489,7 +545,7 @@ fn list_header(
     y
 }
 
-fn list(p: &mut Painter, s: &Skin, m: &Model, area: Rect, narrow: bool, hits: &mut Hits) {
+fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rect, narrow: bool, hits: &mut Hits) {
     let th = &s.theme;
     let t = &th.type_scale;
     if m.rows.is_empty() {
@@ -504,8 +560,7 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, area: Rect, narrow: bool, hits: &m
     let thumb_w = if narrow { row_h - th.list.cell_pad } else { row_h * 16.0 / 9.0 - th.list.cell_pad };
     let cols = [ColumnWidth::Fixed(thumb_w), ColumnWidth::Flex(1.0)];
     let metrics = ListMetrics::new(m.rows.len(), row_h, th.spacing.control_inset, 2);
-    let anchor = area.h * th.spacing.scroll_anchor;
-    let offset = (metrics.row_top(m.cursor) - anchor).clamp(0.0, metrics.max_offset(area.h));
+    scroll.sync(m.view, m.cursor, &metrics, area);
     let view = ListView {
         area,
         metrics,
@@ -515,7 +570,7 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, area: Rect, narrow: bool, hits: &m
         loading: None,
     };
     let now_title = m.now.as_ref().map(|n| n.row.title.as_str());
-    list_view(p, s, &view, &offset, |p, row| {
+    list_view(p, s, &view, &scroll.ctl, |p, row| {
         let item = &m.rows[row.index];
         if let Some(r) = row.rect.intersect(&area) {
             hits.rows.push((r, row.index));

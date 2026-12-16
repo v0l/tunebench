@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use glass_bench::core::gestures::{Gesture, Pointer, PointerEvent};
 use glass_bench::core::input::{Button, Event, KeyName, Point};
 use glass_bench::render::image_out::write_png;
 use glass_bench::winit_keys::key_name_physical;
@@ -19,7 +20,7 @@ use tunebench_ui::settings::{DAY_MS, Facts, Request, cutoff_ms, facts_from};
 use tunebench_ui::theme::look_for;
 use tunebench_ui::settings_view::{Closed, SettingsView};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
@@ -571,6 +572,18 @@ impl Ui {
         }
     }
 
+    fn pointer(&mut self, ev: PointerEvent) -> Vec<Gesture> {
+        if self.settings.is_some() {
+            return Vec::new();
+        }
+        self.screen.pointer(ev)
+    }
+
+    fn release(&mut self, at: Point) -> bool {
+        let gestures = self.screen.pointer(PointerEvent::Up(at));
+        self.settings.is_some() || gestures.iter().any(|g| matches!(g, Gesture::Tap(_)))
+    }
+
     fn click(&mut self) {
         if let Some(v) = self.settings.as_mut() {
             let at = Point {
@@ -829,12 +842,50 @@ impl ApplicationHandler for Ui {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = (position.x as f32, position.y as f32);
+                self.pointer(PointerEvent::Move(Point { x: self.cursor.0, y: self.cursor.1 }));
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                let at = Point { x: self.cursor.0, y: self.cursor.1 };
+                self.pointer(PointerEvent::Down(at, Pointer::Mouse));
             }
             WindowEvent::MouseInput {
                 state: ElementState::Released,
                 button: MouseButton::Left,
                 ..
-            } => self.click(),
+            } => {
+                let at = Point { x: self.cursor.0, y: self.cursor.1 };
+                if self.release(at) {
+                    self.click();
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (dx, dy, lines) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x, y, true),
+                    MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32, false),
+                };
+                self.pointer(PointerEvent::Wheel { dx, dy, lines });
+            }
+            WindowEvent::Touch(t) => {
+                let at = Point { x: t.location.x as f32, y: t.location.y as f32 };
+                self.cursor = (at.x, at.y);
+                match t.phase {
+                    TouchPhase::Started => {
+                        self.pointer(PointerEvent::Move(at));
+                        self.pointer(PointerEvent::Down(at, Pointer::Touch));
+                    }
+                    TouchPhase::Moved => {
+                        self.pointer(PointerEvent::Move(at));
+                    }
+                    TouchPhase::Ended => {
+                        if self.release(at) {
+                            self.click();
+                        }
+                    }
+                    TouchPhase::Cancelled => {
+                        self.pointer(PointerEvent::Cancel);
+                    }
+                }
+            }
             WindowEvent::RedrawRequested => self.frame(el),
             _ => {}
         }
