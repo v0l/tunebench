@@ -4,25 +4,12 @@ use tunebench_core::store::Store;
 use tunebench_core::timing::{Deadline, Kind};
 use tunebench_core::ytdlp::{self, Resolved};
 use tunebench_core::now_ms;
+use tunebench_core::redact::redact_urls;
 
 use crate::player::{Player, PlayerEvent};
 
 pub fn poll_tick() -> Duration {
     lumina_video_core::packet_audio::NULL_OUTPUT_PERIOD
-}
-
-pub fn redact_urls(text: &str) -> String {
-    text.split(' ')
-        .map(|w| match w.find("://") {
-            Some(i) => {
-                let host_end = w[i + 3..].find('/').map(|e| i + 3 + e).unwrap_or(w.len());
-                let tail = if w.ends_with(':') { ":" } else { "" };
-                format!("{}/...{tail}", &w[..host_end])
-            }
-            None => w.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 pub struct Started {

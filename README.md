@@ -29,6 +29,20 @@ Settings has the channel list with a search box and a switch per channel, Import
 
 One SQLite file, `tunebench.db`, in `$XDG_CONFIG_HOME/tunebench` (or `~/.config/tunebench`). Set `TUNEBENCH_CONFIG_DIR` to use another directory. Tests and `cargo run` never open the real one unless `TUNEBENCH_ALLOW_REAL_CONFIG=1` is set.
 
+Settings live in that database and it is the source of truth. `tunebench config get|set|export|import` reads and changes them without the window; `config get` lists every key with its meaning. A file named `tunebench.toml.seed` in the data folder, in the `key = "value"` form that `config export` prints, is read once into an empty store on first start and then left alone; the app never writes it and never needs it.
+
+## Logs
+
+The log is in `logs/` in the data folder (`tunebench log path`), rotated at 4 MiB with 5 old files kept, and copied to the console (info and up for the window, warnings and up for commands). Set the level with `TUNEBENCH_LOG=debug` for one run or `tunebench log level debug` to keep it; both take per module specs like `info,lumina_video_core=debug`. `tunebench log tail [N]` and `tunebench log export <file>` read it back. Each run starts with the version, revision, platform, paths, settings and audio output; refresh, resolve and start of playback log their duration; a crash logs its cause and a backtrace. Stream links are cut to their host and channel ids, names and handles are replaced by `[hidden]` before anything is written (`tests/logging.rs` sends a canary through every route).
+
+The file part is [flexi_logger](https://crates.io/crates/flexi_logger) behind the `log` facade (lumina's `tracing` events reach it through tracing's `log` feature). Compared when picking, December 2026:
+
+| crate | licence | last release | fits | adds |
+|---|---|---|---|---|
+| flexi_logger 0.32 | MIT or Apache 2.0 | 2026-12 | `log` facade, size rotation with cleanup, runtime level change, a line filter used for redaction, Linux, macOS, Windows, Android | jiff, thiserror with default features off |
+| log4rs 1.4 | MIT or Apache 2.0 | 2025-09 | `log` facade and size rotation, configured through a builder tree, no runtime spec parse, last release over a year old | anyhow, arc-swap, derive_more, fnv, thiserror and more |
+| tracing-appender 0.2 | MIT | 2026-12 | rotates by time only (minutely to daily), not by size, and needs `tracing-subscriber` with the app moved off `log` | crossbeam-channel, time, tracing-subscriber |
+
 ## Licence
 
 MIT

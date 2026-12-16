@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use tunebench_core::config::Key;
 use tunebench_core::net;
 use tunebench_core::store::Store;
 use tunebench_core::timing::Kind;
@@ -120,7 +121,7 @@ pub fn import_file(file: &std::path::Path) -> Result<(), String> {
     let store = Store::open_default()?;
     let r = store.import_channels(&channels, now_ms())?;
     if let Ok(full) = std::fs::canonicalize(file) {
-        store.set_setting(crate::window::IMPORT_PATH_KEY, &full.to_string_lossy())?;
+        store.set_setting(Key::ImportPath.name(), &full.to_string_lossy())?;
     }
     println!(
         "imported {} channels into {}: {} new, {} already known",

@@ -6,7 +6,7 @@ use tunebench_core::timing::Deadline;
 use tunebench_core::ytdlp::{self, ResolveError, Resolved};
 use tunebench_ui::app::{Playback, PlaybackEvent};
 
-use crate::play_check::redact_urls;
+use tunebench_core::redact::redact_urls;
 use crate::player::{Player, PlayerEvent};
 
 pub struct Timings {
@@ -43,6 +43,7 @@ pub struct LuminaPlayback {
     events: Vec<PlaybackEvent>,
     pub measured: Vec<Measured>,
     timings: Timings,
+    start_span: Option<tunebench_core::span::Span>,
 }
 
 impl LuminaPlayback {
@@ -57,6 +58,7 @@ impl LuminaPlayback {
             events: Vec::new(),
             measured: Vec::new(),
             timings,
+            start_span: None,
         }
     }
 
@@ -83,11 +85,19 @@ impl LuminaPlayback {
             Ok(mut p) => {
                 p.set_paused(self.paused);
                 self.player = Some(p);
+                self.start_span = Some(tunebench_core::span::Span::start(format!(
+                    "start of playback {} from {} ms",
+                    r.video_id, from_ms
+                )));
             }
-            Err(e) => self.events.push(PlaybackEvent::Failed {
-                unavailable: false,
-                reason: e,
-            }),
+            Err(e) => {
+                let e = redact_urls(&e);
+                log::warn!("open {} failed: {e}", r.video_id);
+                self.events.push(PlaybackEvent::Failed {
+                    unavailable: false,
+                    reason: e,
+                })
+            }
         }
     }
 }
@@ -104,6 +114,7 @@ impl Playback for LuminaPlayback {
         self.player = None;
         self.pending = None;
         self.pending_reopen = None;
+        self.start_span = None;
     }
 
     fn set_paused(&mut self, paused: bool) {
@@ -168,12 +179,20 @@ impl Playback for LuminaPlayback {
                     PlayerEvent::FirstSound { after } => {
                         self.measured.push(Measured::FirstSound(after, true));
                         self.pending_reopen = None;
+                        if let Some(s) = self.start_span.take() {
+                            s.ok(&format!("first sound {} ms after open", after.as_millis()));
+                        }
                         self.events.push(PlaybackEvent::Started);
                     }
                     PlayerEvent::Position(pos) => self.position_ms = pos.as_millis() as i64,
                     PlayerEvent::Ended => self.events.push(PlaybackEvent::Ended),
                     PlayerEvent::Failed(e) => {
                         let e = redact_urls(&e);
+                        if let Some(s) = self.start_span.take() {
+                            s.fail(&e);
+                        } else {
+                            log::warn!("playback failed: {e}");
+                        }
                         match self.pending_reopen.take() {
                             Some(o)
                                 if ytdlp::open_was_refused(&e)
@@ -199,6 +218,12 @@ impl Playback for LuminaPlayback {
         if stalled && !self.paused && let Some(o) = self.pending_reopen.take() {
             self.measured
                 .push(Measured::FirstSound(o.since.elapsed(), false));
+            if let Some(s) = self.start_span.take() {
+                s.fail(&format!(
+                    "no sound within {}",
+                    self.timings.first_sound.describe()
+                ));
+            }
             if o.attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
                 reopen = Some((o.video_id, o.from_ms, o.attempt + 1));
             } else {
@@ -213,7 +238,9 @@ impl Playback for LuminaPlayback {
             }
         }
         if let Some((id, from, attempt)) = reopen {
+            log::info!("reopening {id}: attempt {attempt} with a fresh link");
             self.player = None;
+            self.start_span = None;
             self.resolve(id, from, attempt);
         }
         std::mem::take(&mut self.events)

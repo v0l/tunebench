@@ -101,8 +101,19 @@ pub fn resolve(video_id: &str, deadline: &Deadline) -> Run {
 }
 
 pub fn resolve_with(program: &str, video_id: &str, deadline: &Deadline) -> Run {
+    let span = crate::span::Span::start(format!("resolve {video_id}"));
     let started = Instant::now();
     let result = run(program, video_id, deadline, started);
+    match &result {
+        Ok(r) => span.ok(&format!(
+            "{} {} {} Hz {} ch",
+            r.container.as_deref().unwrap_or("?"),
+            r.codec.as_deref().unwrap_or("?"),
+            r.sample_rate.map(|v| v.to_string()).unwrap_or("?".into()),
+            r.channels.map(|v| v.to_string()).unwrap_or("?".into())
+        )),
+        Err(e) => span.fail(&e.to_string()),
+    }
     Run {
         result,
         took: started.elapsed(),

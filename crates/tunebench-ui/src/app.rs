@@ -197,6 +197,12 @@ impl<P: Playback> App<P> {
             return Ok(());
         }
         self.loaded = Some(np.track.video_id.clone());
+        log::info!(
+            "loading {} at {} ms ({:?})",
+            np.track.video_id,
+            np.position_ms,
+            np.context
+        );
         match self.player.load(&np.track, np.position_ms) {
             Ok(()) => {
                 self.player.set_paused(self.paused);
@@ -210,6 +216,7 @@ impl<P: Playback> App<P> {
     }
 
     pub fn act(&mut self, a: Action, now_ms: i64) -> Result<(), String> {
+        log::debug!("action {a:?} in {:?}", self.view);
         match a {
             Action::PlayPause => {
                 if self.now.is_none() {
@@ -298,6 +305,7 @@ impl<P: Playback> App<P> {
                 let text = self.store.liked_export()?;
                 let n = text.lines().count();
                 write_atomically(&self.export_to, &text)?;
+                log::info!("exported {n} liked tracks to {}", self.export_to.display());
                 let noun = if n == 1 { "track" } else { "tracks" };
                 self.toasts
                     .push(format!("Exported {n} liked {noun} to {}", self.export_to.display()));
@@ -344,6 +352,10 @@ impl<P: Playback> App<P> {
                 }
                 PlaybackEvent::Failed { unavailable, reason } => {
                     let Some(id) = self.current_id() else { continue };
+                    log::warn!(
+                        "track {id} {}: {reason}",
+                        if unavailable { "skipped as unavailable" } else { "failed, paused" }
+                    );
                     self.toasts.push(format!("Skipped: {reason}"));
                     if unavailable {
                         self.store.mark_unavailable(&id, &reason, now_ms)?;

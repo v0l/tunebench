@@ -10,6 +10,15 @@ pub enum Cmd {
     Import { file: PathBuf },
     Refresh,
     Window { script: Option<String> },
+    LogPath,
+    LogTail { lines: usize },
+    LogExport { to: PathBuf },
+    LogLevel { spec: Option<String> },
+    ConfigGet { key: Option<String> },
+    ConfigSet { key: String, value: String },
+    ConfigExport,
+    ConfigImport { file: PathBuf },
+    LogCanary { secret: String, url: String },
 }
 
 pub const USAGE: &str = "usage:
@@ -30,7 +39,26 @@ pub const USAGE: &str = "usage:
       open your store, run an integrity check and print what it holds
   tunebench play check <video id> [--seconds N] [--from N]
       headless: resolve and play the track to a null sink (from N seconds in), report
-      time to first sound, the playback clock and whether the end was reached";
+      time to first sound, the playback clock and whether the end was reached
+  tunebench log path
+      print the log folder and the current log file
+  tunebench log tail [N]
+      print the last N lines of the current log (default 50)
+  tunebench log export <file>
+      write every kept log file, oldest first, into one file
+  tunebench log level [spec]
+      print or set the stored log level (off, error, warn, info, debug, trace,
+      or per module like info,lumina_video_core=debug); TUNEBENCH_LOG overrides it
+  tunebench config get [key]
+      print one setting, or every setting with its meaning
+  tunebench config set <key> <value>
+      change a setting in the store
+  tunebench config export
+      print every setting as key = \"value\" lines
+  tunebench config import <file>
+      read key = \"value\" lines into the store";
+
+pub const DEFAULT_TAIL: usize = 50;
 
 pub fn parse(args: &[String]) -> Result<Cmd, String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -76,6 +104,35 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
             file: PathBuf::from(file),
         }),
         ["refresh"] => Ok(Cmd::Refresh),
+        ["log", "path"] => Ok(Cmd::LogPath),
+        ["log", "tail"] => Ok(Cmd::LogTail { lines: DEFAULT_TAIL }),
+        ["log", "tail", n] => n
+            .parse()
+            .ok()
+            .filter(|n| *n > 0)
+            .map(|lines| Cmd::LogTail { lines })
+            .ok_or_else(|| format!("log tail wants a whole number above 0, got {n}")),
+        ["log", "export", to] if !to.starts_with('-') => Ok(Cmd::LogExport { to: PathBuf::from(to) }),
+        ["log", "level"] => Ok(Cmd::LogLevel { spec: None }),
+        ["log", "level", spec] if !spec.starts_with('-') => Ok(Cmd::LogLevel {
+            spec: Some(spec.to_string()),
+        }),
+        ["config", "get"] => Ok(Cmd::ConfigGet { key: None }),
+        ["config", "get", key] => Ok(Cmd::ConfigGet {
+            key: Some(key.to_string()),
+        }),
+        ["config", "set", key, value] => Ok(Cmd::ConfigSet {
+            key: key.to_string(),
+            value: value.to_string(),
+        }),
+        ["config", "export"] => Ok(Cmd::ConfigExport),
+        ["log", "canary", secret, url] => Ok(Cmd::LogCanary {
+            secret: secret.to_string(),
+            url: url.to_string(),
+        }),
+        ["config", "import", file] if !file.starts_with('-') => Ok(Cmd::ConfigImport {
+            file: PathBuf::from(file),
+        }),
         [] => Ok(Cmd::Window { script: None }),
         ["--script", steps] => Ok(Cmd::Window {
             script: Some(steps.to_string()),
@@ -133,6 +190,13 @@ mod tests {
                 from: Some(290),
             })
         );
+        assert_eq!(p(&["log", "tail", "20"]), Ok(Cmd::LogTail { lines: 20 }));
+        assert_eq!(p(&["log", "level", "debug"]), Ok(Cmd::LogLevel { spec: Some("debug".into()) }));
+        assert_eq!(
+            p(&["config", "set", "volume", "40"]),
+            Ok(Cmd::ConfigSet { key: "volume".into(), value: "40".into() })
+        );
+        assert_eq!(p(&["config", "export"]), Ok(Cmd::ConfigExport));
         assert_eq!(p(&[]), Ok(Cmd::Window { script: None }));
         assert_eq!(p(&["refresh"]), Ok(Cmd::Refresh));
         assert_eq!(
@@ -166,6 +230,17 @@ mod tests {
             vec!["import"],
             vec!["refresh", "now"],
             vec!["--script"],
+            vec!["log"],
+            vec!["log", "tail", "0"],
+            vec!["log", "tail", "many"],
+            vec!["log", "export"],
+            vec!["log", "rotate"],
+            vec!["config"],
+            vec!["config", "set", "volume"],
+            vec!["config", "import"],
+            vec!["config", "wipe"],
+            vec!["--log"],
+            vec!["play"],
         ] {
             assert!(p(&bad).is_err(), "{bad:?} should be refused");
         }

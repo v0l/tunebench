@@ -1,25 +1,80 @@
 mod checks;
 mod cli;
+mod commands;
+mod logging;
 mod play_check;
 mod playback;
 mod player;
 mod window;
 
-use cli::Cmd;
+use std::process::ExitCode;
 
-fn main() -> std::process::ExitCode {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
-        .target(env_logger::Target::Stderr)
-        .init();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let cmd = match cli::parse(&args) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("{e}\n{}", cli::USAGE);
-            return std::process::ExitCode::from(2);
-        }
+use cli::Cmd;
+use flexi_logger::Duplicate;
+use tunebench_core::Store;
+use tunebench_core::config::{self, Key};
+
+fn console_level(cmd: &Cmd) -> Duplicate {
+    match cmd {
+        Cmd::Window { .. } => Duplicate::Info,
+        _ => Duplicate::Warn,
+    }
+}
+
+fn describe(cmd: &Cmd) -> &'static str {
+    match cmd {
+        Cmd::Version => "version",
+        Cmd::Help => "help",
+        Cmd::Check { .. } => "check",
+        Cmd::DbCheck => "db check",
+        Cmd::PlayCheck { .. } => "play check",
+        Cmd::Import { .. } => "import",
+        Cmd::Refresh => "refresh",
+        Cmd::Window { script: None } => "window",
+        Cmd::Window { script: Some(_) } => "window with a script",
+        Cmd::LogPath => "log path",
+        Cmd::LogTail { .. } => "log tail",
+        Cmd::LogExport { .. } => "log export",
+        Cmd::LogLevel { .. } => "log level",
+        Cmd::ConfigGet { .. } => "config get",
+        Cmd::ConfigSet { .. } => "config set",
+        Cmd::ConfigExport => "config export",
+        Cmd::ConfigImport { .. } => "config import",
+        Cmd::LogCanary { .. } => "log canary",
+    }
+}
+
+fn logs_session(cmd: &Cmd) -> bool {
+    !matches!(
+        cmd,
+        Cmd::Version | Cmd::Help | Cmd::LogPath | Cmd::LogTail { .. } | Cmd::LogExport { .. }
+    )
+}
+
+fn run(cmd: Cmd) -> Result<(), String> {
+    let dir = tunebench_core::paths::config_dir();
+    let store = match cmd {
+        Cmd::Version | Cmd::Help | Cmd::Check { .. } => None,
+        _ => Some(Store::open_default()?),
     };
-    let result = match cmd {
+    let stored_level = store
+        .as_ref()
+        .and_then(|s| config::get(s, Key::LogLevel).ok());
+    if logs_session(&cmd) {
+        logging::start(&dir, stored_level, console_level(&cmd))?;
+    }
+    if let Some(s) = store.as_ref() {
+        if let Err(e) = logging::redactor().hide_channels_of(s) {
+            log::warn!("cannot read channel names to hide from the log: {e}");
+        }
+        if let Some(n) = config::seed_once(s, &dir)? {
+            log::info!("{n} settings seeded once from {}", config::SEED_FILE);
+        }
+        if logs_session(&cmd) {
+            logging::startup_block(&dir, s, describe(&cmd));
+        }
+    }
+    match cmd {
         Cmd::Version => {
             println!("tunebench {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -37,17 +92,53 @@ fn main() -> std::process::ExitCode {
         } => play_check::play_check(&video_id, seconds, from),
         Cmd::Import { file } => checks::import_file(&file),
         Cmd::Refresh => checks::refresh(),
-        Cmd::Window { script } => script
-            .as_deref()
-            .map(window::parse_script)
-            .unwrap_or(Ok(Vec::new()))
-            .and_then(window::run),
-    };
-    match result {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("tunebench: {e}");
-            std::process::ExitCode::FAILURE
+        Cmd::Window { script } => {
+            drop(store);
+            logging::audio_devices();
+            script
+                .as_deref()
+                .map(window::parse_script)
+                .unwrap_or(Ok(Vec::new()))
+                .and_then(window::run)
         }
+        Cmd::LogPath => commands::log_path(&dir),
+        Cmd::LogTail { lines } => commands::log_tail(&dir, lines),
+        Cmd::LogExport { to } => commands::log_export(&dir, &to),
+        Cmd::LogLevel { spec } => commands::log_level(need(&store)?, spec.as_deref()),
+        Cmd::ConfigGet { key } => commands::config_get(need(&store)?, key.as_deref()),
+        Cmd::ConfigSet { key, value } => commands::config_set(need(&store)?, &key, &value),
+        Cmd::ConfigExport => commands::config_export(need(&store)?),
+        Cmd::ConfigImport { file } => commands::config_import(need(&store)?, &file),
+        Cmd::LogCanary { secret, url } => commands::log_canary(&secret, &url),
     }
+}
+
+fn need(store: &Option<Store>) -> Result<&Store, String> {
+    store.as_ref().ok_or_else(|| "no store open".to_string())
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = match cli::parse(&args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}\n{}", cli::USAGE);
+            return ExitCode::from(2);
+        }
+    };
+    let what = describe(&cmd);
+    let result = run(cmd);
+    let code = match &result {
+        Ok(()) => {
+            log::info!("{what}: finished");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            log::error!("{what} failed: {e}");
+            eprintln!("tunebench: {}", logging::redactor().redact(e));
+            ExitCode::FAILURE
+        }
+    };
+    logging::flush();
+    code
 }

@@ -11,6 +11,24 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
         "REOPENS_AFTER_REFUSAL",
         "googlevideo refuses single requests with 403 (measured 2 of about 45 opens, 0 of 30 repeats on the same URLs), so one fresh resolve and reopen is tried before a track is shown as unavailable",
     ),
+    (
+        "ROTATE_AT_BYTES",
+        "log file rotation size; measured at info: import, refresh, two short window sessions and a db check wrote 114 lines, 17 KB, so 4 MiB holds a few hundred sessions per file",
+    ),
+    (
+        "KEEP_FILES",
+        "rotated log files kept beside the current one; with ROTATE_AT_BYTES this bounds the log folder at 24 MiB",
+    ),
+    ("DEFAULT_TAIL", "lines printed by log tail when no count is given, a terminal screen"),
+    ("SEEK_STEP_S", "seek step of the comma and full stop keys, a design choice like a remote's skip button"),
+    ("VOLUME_STEP", "volume step of the minus and equals keys in percent, a design choice"),
+    ("DAY_MS", "milliseconds in a day, a unit fact"),
+    ("PHONE_CANVAS_DP", "design canvas width of the phone layout in dp, scaled to the window"),
+    ("DESIGN_H_DP", "design canvas height of the wide layout in dp, scaled to the window"),
+    ("DESIGN_MIN_W_DP", "narrowest wide design canvas in dp before the layout scales down"),
+    ("ROOT", "navigation stack id of the settings root, an enum value"),
+    ("PAGE", "navigation stack id of a settings page, an enum value"),
+    ("H", "milliseconds in an hour, a unit fact"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,11 +100,18 @@ mod tests {
     }
 
     #[test]
-    fn every_literal_limit_in_the_crate_is_in_the_allowlist() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    fn every_literal_limit_in_the_workspace_is_in_the_allowlist() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let names: Vec<&str> = LITERAL_LIMITS.iter().map(|(n, _)| *n).collect();
-        for entry in std::fs::read_dir(&src).unwrap() {
-            let path = entry.unwrap().path();
+        let mut files = Vec::new();
+        for krate in std::fs::read_dir(&crates).unwrap() {
+            let src = krate.unwrap().path().join("src");
+            if let Ok(rd) = std::fs::read_dir(&src) {
+                files.extend(rd.map(|e| e.unwrap().path()));
+            }
+        }
+        assert!(files.len() > 10, "scanned only {} files", files.len());
+        for path in files {
             let text = std::fs::read_to_string(&path).unwrap();
             let text = text.split("#[cfg(test)]").next().unwrap_or("");
             for line in text.lines() {

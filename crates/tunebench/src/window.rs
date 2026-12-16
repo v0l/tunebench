@@ -23,11 +23,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 use crate::checks::fmt_dur;
+use crate::logging;
 use crate::playback::{LuminaPlayback, Measured, Timings};
+use tunebench_core::config::Key;
 
-pub const VOLUME_KEY: &str = "volume";
-pub const OUTPUT_KEY: &str = "audio_output";
-pub const IMPORT_PATH_KEY: &str = "import_path";
 pub const IMPORT_FILES: [&str; 3] = ["subscriptions.json", "subscriptions.csv", "subscriptions.opml"];
 pub const EXPORT_FILE: &str = "liked.txt";
 
@@ -154,6 +153,7 @@ pub struct Ui {
     settings: Option<SettingsView>,
     cutoff_days: u32,
     outputs: Vec<OutputDevice>,
+    start_error: Option<String>,
 }
 
 fn timings(store: &Store) -> Result<Timings, String> {
@@ -167,7 +167,7 @@ impl Ui {
     pub fn new(script: Vec<Step>) -> Result<Ui, String> {
         let store = Store::open_default()?;
         let volume = store
-            .setting(VOLUME_KEY)?
+            .setting(Key::Volume.name())?
             .and_then(|v| v.parse().ok())
             .unwrap_or(100);
         let thumbs_dir = store
@@ -176,7 +176,7 @@ impl Ui {
             .map(|p| p.join("thumbs"))
             .ok_or("store has no folder")?;
         let playback = LuminaPlayback::new(timings(&store)?);
-        if let Some(id) = store.setting(OUTPUT_KEY)?.filter(|s| !s.is_empty()) {
+        if let Some(id) = store.setting(Key::AudioOutput.name())?.filter(|s| !s.is_empty()) {
             lumina_video_core::audio_output::set_preferred_output(Some(id));
         }
         let export_to = store
@@ -211,6 +211,7 @@ impl Ui {
             settings: None,
             cutoff_days: 0,
             outputs: Vec::new(),
+            start_error: None,
         })
     }
 
@@ -223,7 +224,7 @@ impl Ui {
     }
 
     fn subscriptions_file(&self) -> PathBuf {
-        if let Some(p) = self.app.store.setting(IMPORT_PATH_KEY).ok().flatten() {
+        if let Some(p) = self.app.store.setting(Key::ImportPath.name()).ok().flatten() {
             return PathBuf::from(p);
         }
         let dir = self.config_dir();
@@ -260,7 +261,7 @@ impl Ui {
         f.outputs = std::iter::once("System default".to_string())
             .chain(self.outputs.iter().map(|o| o.name.clone()))
             .collect();
-        let chosen = self.app.store.setting(OUTPUT_KEY)?;
+        let chosen = self.app.store.setting(Key::AudioOutput.name())?;
         f.output = chosen
             .and_then(|id| self.outputs.iter().position(|o| o.id == id))
             .map(|i| i + 1)
@@ -309,6 +310,7 @@ impl Ui {
     }
 
     fn handle(&mut self, r: Request) -> Result<(), String> {
+        log::info!("settings request {r:?}");
         let store = &self.app.store;
         match r {
             Request::SetChannel { id, on } => {
@@ -351,7 +353,7 @@ impl Ui {
                 let chosen = i.checked_sub(1).and_then(|k| self.outputs.get(k)).cloned();
                 let id = chosen.as_ref().map(|o| o.id.clone());
                 lumina_video_core::audio_output::set_preferred_output(id.clone());
-                self.app.store.set_setting(OUTPUT_KEY, id.as_deref().unwrap_or(""))?;
+                self.app.store.set_setting(Key::AudioOutput.name(), id.as_deref().unwrap_or(""))?;
                 self.screen.say(&format!(
                     "Audio output: {}, from the next track",
                     chosen.map(|o| o.name).unwrap_or_else(|| "System default".into())
@@ -404,7 +406,7 @@ impl Ui {
                 .map(|(_, took)| Duration::from_millis(took.max(0) as u64))
         });
         self.next_refresh = Instant::now() + wait.unwrap_or_default();
-        log::info!("next refresh in {:?}", wait);
+        log::info!("next refresh in {}", fmt_dur(wait));
     }
 
     fn act(&mut self, result: Result<(), String>) {
@@ -580,10 +582,17 @@ impl Ui {
 
     fn quit(&mut self) {
         let r = self.app.save_position();
-        let v = self.app.store.set_setting(VOLUME_KEY, &self.app.volume.to_string());
+        let v = self.app.store.set_setting(Key::Volume.name(), &self.app.volume.to_string());
         if let Err(e) = r.and(v) {
             log::warn!("{e}");
         }
+        log::info!("window closed");
+    }
+
+    fn fail_start(&mut self, el: &ActiveEventLoop, cause: String) {
+        log::error!("{cause}");
+        self.start_error = Some(cause);
+        el.exit();
     }
 }
 
@@ -596,25 +605,57 @@ impl ApplicationHandler for Ui {
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
-                eprintln!("tunebench: cannot open a window: {e}");
-                el.exit();
+                self.fail_start(el, format!("cannot open a window: {}", logging::error_chain(&e)));
                 return;
             }
         };
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let Ok(surface) = instance.create_surface(window.clone()) else {
-            el.exit();
+        let surface = match instance.create_surface(window.clone()) {
+            Ok(s) => s,
+            Err(e) => {
+                self.fail_start(el, format!("cannot make a drawing surface: {}", logging::error_chain(&e)));
+                return;
+            }
+        };
+        let gpu = match Gpu::with_instance(instance, Some(&surface)) {
+            Ok(g) => Arc::new(g),
+            Err(e) => {
+                self.fail_start(el, format!("no usable GPU adapter: {e}"));
+                return;
+            }
+        };
+        let info = gpu.adapter.get_info();
+        log::info!(
+            "gpu adapter {} ({:?}, driver {} {})",
+            info.name,
+            info.backend,
+            info.driver,
+            info.driver_info
+        );
+        let size = window.inner_size();
+        let Some(mut config) =
+            surface.get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
+        else {
+            self.fail_start(el, "the GPU adapter cannot draw to this window".into());
             return;
         };
-        let gpu = Arc::new(Gpu::with_instance(instance, Some(&surface)).expect("gpu"));
-        let size = window.inner_size();
-        let mut config = surface
-            .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
-            .expect("surface config");
         config.format = config.format.remove_srgb_suffix();
         config.view_formats = vec![];
         surface.configure(&gpu.device, &config);
-        let renderer = Renderer::new(gpu).expect("renderer");
+        log::info!(
+            "window {}x{} px, surface {:?}, scale {:.2}",
+            config.width,
+            config.height,
+            config.format,
+            window.scale_factor()
+        );
+        let renderer = match Renderer::new(gpu) {
+            Ok(r) => r,
+            Err(e) => {
+                self.fail_start(el, format!("cannot start the renderer: {e}"));
+                return;
+            }
+        };
         self.live = Some(Live {
             window,
             surface,
@@ -706,7 +747,10 @@ impl Ui {
         if let Some(path) = self.shot_to.take() {
             match l.renderer.render(&p).and_then(|_| l.renderer.read_rgba()) {
                 Ok((pw, ph, rgba)) => match write_png(&path, pw, ph, &rgba) {
-                    Ok(()) => println!("shot {}", path.display()),
+                    Ok(()) => {
+                        log::info!("shot {}", path.display());
+                        println!("shot {}", path.display())
+                    }
                     Err(e) => log::warn!("shot {}: {e}", path.display()),
                 },
                 Err(e) => log::warn!("shot failed: {e}"),
@@ -728,9 +772,13 @@ impl Ui {
 
 pub fn run(script: Vec<Step>) -> Result<(), String> {
     let mut ui = Ui::new(script)?;
-    let el = EventLoop::new().map_err(|e| format!("no display to open a window on: {e}"))?;
+    let el = EventLoop::new().map_err(|e| format!("no display to open a window on: {}", logging::error_chain(&e)))?;
     el.set_control_flow(ControlFlow::Poll);
-    el.run_app(&mut ui).map_err(|e| e.to_string())
+    el.run_app(&mut ui).map_err(|e| logging::error_chain(&e))?;
+    match ui.start_error.take() {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

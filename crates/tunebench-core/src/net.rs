@@ -67,11 +67,33 @@ pub fn refresh_enabled(store: &Store) -> Result<Vec<ChannelRefresh>, String> {
         .filter(|c| c.enabled)
         .map(|c| c.id)
         .collect();
+    let span = crate::span::Span::start(format!("refresh of {} channels", ids.len()));
     let out: Vec<ChannelRefresh> = ids
         .iter()
-        .map(|id| refresh_channel(store, &agent, id))
+        .enumerate()
+        .map(|(n, id)| {
+            let r = refresh_channel(store, &agent, id);
+            match &r.result {
+                Ok((new, known)) => log::debug!(
+                    "feed {} of {}: {new} new, {known} known in {} ms",
+                    n + 1,
+                    ids.len(),
+                    r.took.as_millis()
+                ),
+                Err(e) => log::warn!(
+                    "feed {} of {} {id}: failed after {} ms: {e}",
+                    n + 1,
+                    ids.len(),
+                    r.took.as_millis()
+                ),
+            }
+            r
+        })
         .collect();
     store.record_refresh(started_ms, started.elapsed().as_millis() as i64, ids.len())?;
+    let new: usize = out.iter().filter_map(|r| r.result.as_ref().ok()).map(|(n, _)| n).sum();
+    let failed = out.iter().filter(|r| r.result.is_err()).count();
+    span.ok(&format!("{new} new tracks, {failed} feeds failed"));
     Ok(out)
 }
 
