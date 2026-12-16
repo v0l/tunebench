@@ -10,16 +10,20 @@ pub enum Key {
     LogLevel,
     LogKeepFiles,
     RefreshIntervalMinutes,
+    Theme,
 }
 
-pub const ALL: [Key; 6] = [
+pub const ALL: [Key; 7] = [
     Key::Volume,
     Key::AudioOutput,
     Key::ImportPath,
     Key::LogLevel,
     Key::LogKeepFiles,
     Key::RefreshIntervalMinutes,
+    Key::Theme,
 ];
+
+pub const THEMES: [&str; 5] = ["cinema", "flat", "neon", "daylight", "compact"];
 
 pub const SEED_FILE: &str = "tunebench.toml.seed";
 pub const SEEDED_KEY: &str = "seeded_from";
@@ -34,6 +38,7 @@ impl Key {
             Key::LogLevel => "log_level",
             Key::LogKeepFiles => "log_keep_files",
             Key::RefreshIntervalMinutes => "refresh_interval_minutes",
+            Key::Theme => "theme",
         }
     }
 
@@ -45,6 +50,7 @@ impl Key {
             Key::LogLevel => "log level: off, error, warn, info, debug or trace, or a module spec like info,lumina_video_core=debug",
             Key::LogKeepFiles => "rotated log files to keep; empty means derived from the measured log (see tunebench log stats)",
             Key::RefreshIntervalMinutes => "minutes to wait between refreshes when no upload rate is measured yet; the feeds Cache-Control max-age wins when it says less, and the length of the last refresh keeps a slow refresh from overlapping",
+            Key::Theme => "colour theme: cinema, flat, neon, daylight or compact",
         }
     }
 
@@ -54,6 +60,7 @@ impl Key {
             Key::AudioOutput | Key::ImportPath | Key::LogKeepFiles => String::new(),
             Key::LogLevel => "info".to_string(),
             Key::RefreshIntervalMinutes => crate::refresh::DEFAULT_REFRESH_MINUTES.to_string(),
+            Key::Theme => THEMES[0].to_string(),
         }
     }
 
@@ -83,6 +90,11 @@ impl Key {
                 .map(|_| ())
                 .ok_or_else(|| format!("log_keep_files wants a whole number above 0, or empty for the measured value, got {value:?}")),
             Key::AudioOutput | Key::ImportPath => Ok(()),
+            Key::Theme if THEMES.contains(&value) => Ok(()),
+            Key::Theme => Err(format!(
+                "theme wants one of {}, got {value:?}",
+                THEMES.join(", ")
+            )),
             Key::RefreshIntervalMinutes => value
                 .parse::<u32>()
                 .ok()
@@ -206,6 +218,19 @@ mod tests {
             assert!(!k.about().is_empty());
             k.check(&k.default_value()).unwrap();
         }
+    }
+
+    #[test]
+    fn the_theme_key_defaults_to_cinema_and_refuses_unknown_names() {
+        let d = tempfile::tempdir().unwrap();
+        let s = store(d.path());
+        assert_eq!(get(&s, Key::Theme).unwrap(), "cinema");
+        for t in THEMES {
+            set(&s, Key::Theme, t).unwrap();
+            assert_eq!(get(&s, Key::Theme).unwrap(), t);
+        }
+        assert!(set(&s, Key::Theme, "neon-ish").is_err());
+        set(&s, Key::Theme, "neon").unwrap();
     }
 
     #[test]

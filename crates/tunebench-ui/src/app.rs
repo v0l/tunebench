@@ -21,9 +21,10 @@ pub enum Action {
     UnlikeCursor,
     ExportLiked,
     OpenSettings,
+    CycleTheme,
 }
 
-pub const ALL_ACTIONS: [Action; 17] = [
+pub const ALL_ACTIONS: [Action; 18] = [
     Action::PlayPause,
     Action::Next,
     Action::Previous,
@@ -41,6 +42,7 @@ pub const ALL_ACTIONS: [Action; 17] = [
     Action::UnlikeCursor,
     Action::ExportLiked,
     Action::OpenSettings,
+    Action::CycleTheme,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +86,7 @@ pub fn keymap() -> KeyMap<Action> {
         .bind(KeyName::Delete, Mode::Any, Action::UnlikeCursor)
         .bind(KeyName::Char('e'), Mode::Any, Action::ExportLiked)
         .bind(KeyName::Char('s'), Mode::Any, Action::OpenSettings)
+        .bind(KeyName::Char('t'), Mode::Any, Action::CycleTheme)
 }
 
 pub trait Playback {
@@ -310,6 +313,13 @@ impl<P: Playback> App<P> {
                 self.toasts
                     .push(format!("Exported {n} liked {noun} to {}", self.export_to.display()));
                 self.last_export = Some(self.export_to.clone());
+            }
+            Action::CycleTheme => {
+                let current = tunebench_core::config::get(&self.store, tunebench_core::config::Key::Theme)?;
+                let next = crate::theme::next(&current);
+                tunebench_core::config::set(&self.store, tunebench_core::config::Key::Theme, &next)?;
+                log::info!("theme {current} -> {next}");
+                self.toasts.push(format!("Theme: {next}"));
             }
         }
         Ok(())
@@ -588,6 +598,27 @@ mod tests {
     }
 
     #[test]
+    fn the_t_key_walks_the_themes_and_keeps_the_choice() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        let stored = |a: &App<Fake>| {
+            tunebench_core::config::get(&a.store, tunebench_core::config::Key::Theme).unwrap()
+        };
+        assert_eq!(stored(&a), "cinema");
+        a.key(KeyName::Char('t'), false, 1).unwrap();
+        assert_eq!(stored(&a), "flat");
+        a.key(KeyName::Char('t'), false, 1).unwrap();
+        assert_eq!(stored(&a), "neon");
+        a.key(KeyName::Char('t'), false, 1).unwrap();
+        assert_eq!(stored(&a), "daylight");
+        a.key(KeyName::Char('t'), false, 1).unwrap();
+        assert_eq!(stored(&a), "compact");
+        a.key(KeyName::Char('t'), false, 1).unwrap();
+        assert_eq!(stored(&a), "cinema");
+        assert!(a.toasts.last().unwrap().starts_with("Theme: "));
+    }
+
+    #[test]
     fn every_action_has_a_key() {
         let m = keymap();
         let named = |a: Action| match a {
@@ -608,6 +639,7 @@ mod tests {
             Action::UnlikeCursor => 14,
             Action::ExportLiked => 15,
             Action::OpenSettings => 16,
+            Action::CycleTheme => 17,
         };
         let mut seen: Vec<usize> = ALL_ACTIONS.iter().map(|a| named(*a)).collect();
         seen.sort_unstable();

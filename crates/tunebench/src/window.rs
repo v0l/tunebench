@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use glass_bench::core::input::{Button, Event, KeyName, Point};
 use glass_bench::render::image_out::write_png;
 use glass_bench::winit_keys::key_name_physical;
-use glass_bench::{Gpu, Painter, Rect, Renderer, Skin, Theme};
+use glass_bench::{Gpu, Painter, Rect, Renderer, Skin};
 use lumina_video_core::audio_output::OutputDevice;
 use tunebench_core::net;
 use tunebench_core::store::Store;
@@ -16,6 +16,7 @@ use tunebench_core::{import, now_ms};
 use tunebench_ui::app::{Action, App, Playback, View};
 use tunebench_ui::screen::{Hit, Hits, Model, NO_CHANNELS_HINT, Now, Row, Screen};
 use tunebench_ui::settings::{DAY_MS, Facts, Request, cutoff_ms, facts_from};
+use tunebench_ui::theme::look_for;
 use tunebench_ui::settings_view::{Closed, SettingsView};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -191,7 +192,8 @@ impl Ui {
             .ok_or("store has no folder")?;
         let mut app = App::new(store, playback, volume)?;
         app.export_to = export_to;
-        let skin = Skin::new(Theme::cinema());
+        let theme = tunebench_core::config::get(&app.store, Key::Theme)?;
+        let skin = Skin::new(look_for(&theme).theme);
         Ok(Ui {
             screen: Screen::new(&skin),
             app,
@@ -270,7 +272,11 @@ impl Ui {
 
     fn facts(&self) -> Result<Facts, String> {
         let query = self.settings.as_ref().map(|s| s.query.clone()).unwrap_or_default();
-        let mut f = facts_from(&self.app.store, &query, self.cutoff_days, now_ms())?;
+        self.facts_with(&query)
+    }
+
+    fn facts_with(&self, query: &str) -> Result<Facts, String> {
+        let mut f = facts_from(&self.app.store, query, self.cutoff_days, now_ms())?;
         if let Some((started, _)) = self.app.store.last_refresh()? {
             f.last_refresh = format!("{} ago", fmt_dur(Some(ms_dur(now_ms() - started))));
         }
@@ -302,8 +308,12 @@ impl Ui {
             self.cutoff_days = self.default_cutoff_days();
         }
         let (w, h) = self.size();
-        match self.facts() {
-            Ok(f) => self.settings = Some(SettingsView::new(f, w, h)),
+        let query = self.settings.as_ref().map(|s| s.query.clone()).unwrap_or_default();
+        match self.facts_with(&query) {
+            Ok(f) => {
+                let theme = f.theme.clone();
+                self.settings = Some(SettingsView::with_look(f, w, h, look_for(&theme)))
+            }
             Err(e) => self.screen.say(&e),
         }
     }
@@ -324,6 +334,10 @@ impl Ui {
         for r in requests {
             let out = self.handle(r);
             self.act(out);
+        }
+        let changed_theme = self.settings.as_mut().and_then(|v| v.theme_changed());
+        if changed_theme.is_some() {
+            self.apply_theme();
         }
         match self.facts() {
             Ok(f) => {
@@ -386,8 +400,27 @@ impl Ui {
                     chosen.map(|o| o.name).unwrap_or_else(|| "System default".into())
                 ));
             }
+            Request::Theme(name) => {
+                tunebench_core::config::set(store, Key::Theme, &name)?;
+                self.apply_theme();
+                self.screen.say(&format!("Theme: {name}"));
+            }
         }
         Ok(())
+    }
+
+    fn theme(&self) -> String {
+        tunebench_core::config::get(&self.app.store, Key::Theme)
+            .unwrap_or_else(|_| Key::Theme.default_value())
+    }
+
+    fn apply_theme(&mut self) {
+        let name = self.theme();
+        let look = look_for(&name);
+        let pointer = self.live.is_some();
+        self.skin = Skin::new(look.theme).with_pointer(pointer);
+        self.screen = Screen::new(&self.skin);
+        log::info!("theme applied: {name}");
     }
 
     fn after_channels_changed(&mut self) {
@@ -501,6 +534,9 @@ impl Ui {
         let r = self.app.key(k, repeat, now_ms()).map(|_| ());
         self.act(r);
         self.sync_settings();
+        if k == KeyName::Char('t') && self.app.view != View::Settings {
+            self.apply_theme();
+        }
     }
 
     fn text(&mut self, t: &str) {
@@ -889,7 +925,7 @@ mod tests {
             first_sound: store.deadline(Kind::FirstSound).unwrap(),
         });
         let app = App::new(store, playback, 80).unwrap();
-        let skin = Skin::new(Theme::cinema());
+        let skin = Skin::new(look_for(&tunebench_core::config::get(&app.store, Key::Theme).unwrap()).theme);
         let screen = Screen::new(&skin);
         let thumbs_dir = dir.join("thumbs");
         Ui {
@@ -926,6 +962,73 @@ mod tests {
 
     fn import_them(ui: &mut Ui) {
         ui.handle(Request::Import).unwrap();
+    }
+
+    #[test]
+    fn choosing_a_theme_in_settings_reskins_the_screen_and_survives_a_restart() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ui = ui(d.path());
+        std::fs::write(d.path().join("subscriptions.json"), SUBS).unwrap();
+        import_them(&mut ui);
+        ui.open_settings();
+        ui.settings.as_mut().unwrap().open(tunebench_ui::settings::APPEARANCE);
+        let mut r = Renderer::new(Arc::new(Gpu::headless().unwrap())).unwrap();
+        for _ in 0..4 {
+            ui.settings.as_mut().unwrap().frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
+        }
+        let row = glass_bench::widgets::Id::new("settings-row")
+            .child(tunebench_ui::settings::APPEARANCE)
+            .child(tunebench_ui::settings::THEME);
+        let rect = ui.settings.as_ref().unwrap().rect_of(row);
+        assert!(rect.w > 0.0, "the theme row is on screen, got {rect:?}");
+        assert_eq!(ui.screen.skin().theme.name, "cinema");
+        let (cx, cy) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+        let option = {
+            ui.settings.as_mut().unwrap().push(Event::PointerMoved(Point { x: cx, y: cy }));
+            ui.settings.as_mut().unwrap().push(Event::PointerButton { button: Button::Left, down: true });
+            ui.settings.as_mut().unwrap().push(Event::PointerButton { button: Button::Left, down: false });
+            for _ in 0..4 {
+                ui.settings.as_mut().unwrap().frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
+            }
+            let o = ui.settings.as_ref().unwrap().rect_of(glass_bench::widgets::settings::option_id(2));
+            assert!(o.w > 0.0, "the neon option is on screen after the row tap, page {:?}", ui.settings.as_ref().unwrap().on_page());
+            o
+        };
+        let (ox, oy) = (option.x + option.w * 0.5, option.y + option.h * 0.5);
+        ui.settings.as_mut().unwrap().push(Event::PointerMoved(Point { x: ox, y: oy }));
+        ui.settings.as_mut().unwrap().push(Event::PointerButton { button: Button::Left, down: true });
+        ui.settings.as_mut().unwrap().push(Event::PointerButton { button: Button::Left, down: false });
+        for _ in 0..4 {
+            ui.settings.as_mut().unwrap().frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
+        }
+        ui.settings_requests();
+        let reqs = ui.settings.as_mut().unwrap().take_requests();
+        println!("picker requests={reqs:?} skin={}", ui.skin.theme.name);
+        let chosen = ui.skin.theme.name == "neon";
+        assert!(chosen, "tapping the row then the neon option applies it");
+        assert_eq!(ui.screen.skin().theme.name, "neon", "the screen carries the theme it draws with");
+        assert_eq!(
+            tunebench_core::config::get(&ui.app.store, Key::Theme).unwrap(),
+            "neon"
+        );
+        let restarted = {
+            #[allow(unused_unsafe)]
+            let dir = std::env::var_os(tunebench_core::paths::CONFIG_DIR_VAR);
+            #[allow(unsafe_code)]
+            unsafe {
+                std::env::set_var(tunebench_core::paths::CONFIG_DIR_VAR, d.path());
+            }
+            let u = Ui::new(vec![]).unwrap();
+            #[allow(unsafe_code)]
+            unsafe {
+                match dir {
+                    Some(v) => std::env::set_var(tunebench_core::paths::CONFIG_DIR_VAR, v),
+                    None => std::env::remove_var(tunebench_core::paths::CONFIG_DIR_VAR),
+                }
+            }
+            u
+        };
+        assert_eq!(restarted.skin.theme.name, "neon");
     }
 
     #[test]

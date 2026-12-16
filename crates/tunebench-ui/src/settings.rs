@@ -1,10 +1,12 @@
 use glass_bench::core::settings::{Category, Row, Section, SettingsModel, Value};
+use tunebench_core::config::{self, Key};
 use tunebench_core::store::{Channel, Store};
 
 pub const CHANNELS: &str = "channels";
 pub const LIBRARY: &str = "library";
 pub const AUDIO: &str = "audio";
 pub const SEARCH: &str = "search";
+pub const APPEARANCE: &str = "appearance";
 pub const IMPORT: &str = "import";
 pub const REFRESH: &str = "refresh";
 pub const HEARD_BEFORE: &str = "heard_before";
@@ -12,6 +14,7 @@ pub const MARK_HEARD: &str = "mark_heard";
 pub const RETRY_UNAVAILABLE: &str = "retry";
 pub const EXPORT_LIKED: &str = "export_liked";
 pub const OUTPUT: &str = "output";
+pub const THEME: &str = "theme";
 pub const DAY_MS: i64 = 86_400_000;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +32,7 @@ pub struct Facts {
     pub output: usize,
     pub liked: usize,
     pub import_path: String,
+    pub theme: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,6 +45,7 @@ pub enum Request {
     RetryUnavailable,
     ExportLiked,
     Output(usize),
+    Theme(String),
 }
 
 pub fn date(ms: i64) -> String {
@@ -141,6 +146,16 @@ pub fn model(f: &Facts) -> SettingsModel {
             .icon("L")
             .summary("Import, refresh, first run"),
         Category::new(
+            APPEARANCE,
+            "Appearance",
+            vec![
+                Row::picker(THEME, "Theme", &crate::theme::PRESETS, presets_selected(f.theme.as_str()))
+                    .detail("Colours and glass; the t key cycles them everywhere"),
+            ],
+        )
+        .icon("P")
+        .summary(&f.theme),
+        Category::new(
             AUDIO,
             "Audio",
             vec![Row::picker(OUTPUT, "Output", &outputs, f.output.min(outputs.len().saturating_sub(1)))],
@@ -166,8 +181,15 @@ pub fn request(path: &str, value: Option<&Value>) -> Option<Request> {
         (LIBRARY, RETRY_UNAVAILABLE, None) => Some(Request::RetryUnavailable),
         (LIBRARY, EXPORT_LIKED, None) => Some(Request::ExportLiked),
         (AUDIO, OUTPUT, Some(Value::Index(i))) => Some(Request::Output(*i)),
+        (APPEARANCE, THEME, Some(Value::Index(i))) => crate::theme::PRESETS
+            .get(*i)
+            .map(|p| Request::Theme(p.to_string())),
         _ => None,
     }
+}
+
+pub fn presets_selected(theme: &str) -> usize {
+    crate::theme::PRESETS.iter().position(|p| *p == theme).unwrap_or(0)
 }
 
 pub fn facts_from(store: &Store, query: &str, cutoff_days: u32, now_ms: i64) -> Result<Facts, String> {
@@ -185,6 +207,7 @@ pub fn facts_from(store: &Store, query: &str, cutoff_days: u32, now_ms: i64) -> 
         output: 0,
         liked: store.liked()?.len(),
         import_path: String::new(),
+        theme: config::get(store, Key::Theme)?,
     };
     f.cutoff_days = cutoff_days.min(max_cutoff_days(&f));
     f.cutoff_count = store.unheard_before(cutoff_ms(&f))?;
@@ -225,6 +248,7 @@ mod tests {
             output: 1,
             liked: 3,
             import_path: "/tmp/subs.json".into(),
+            theme: "cinema".into(),
         }
     }
 
@@ -249,7 +273,25 @@ mod tests {
         expect("library/retry", None, Some(Request::RetryUnavailable));
         expect("library/export_liked", None, Some(Request::ExportLiked));
         expect("audio/output", Some(Value::Index(1)), Some(Request::Output(1)));
+        expect("appearance/theme", Some(Value::Index(2)), Some(Request::Theme("neon".into())));
+        expect("appearance/theme", Some(Value::Index(9)), None);
         assert_eq!(request("nowhere/x", None), None);
+    }
+
+    #[test]
+    fn the_appearance_category_offers_the_theme_picker_with_the_stored_choice_selected() {
+        let mut f = facts();
+        f.theme = "flat".into();
+        let m = model(&f);
+        match &m.row("appearance/theme").unwrap().kind {
+            RowKind::Picker { options, selected } => {
+                assert_eq!(options, &crate::theme::PRESETS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+                assert_eq!(*selected, 1);
+            }
+            k => panic!("{k:?}"),
+        }
+        let cat = m.categories().iter().find(|c| c.id == APPEARANCE).unwrap();
+        assert_eq!(cat.summary.as_deref(), Some("flat"));
     }
 
     #[test]

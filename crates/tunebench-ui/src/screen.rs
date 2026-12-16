@@ -112,6 +112,7 @@ pub fn waited(published_ms: i64, now_ms: i64) -> String {
 pub struct Screen {
     toasts: ToastStack,
     tabs: SegmentedState,
+    skin: Skin,
 }
 
 impl Screen {
@@ -119,6 +120,7 @@ impl Screen {
         Screen {
             toasts: ToastStack::new(&s.theme, toast_config()),
             tabs: SegmentedState::new(&s.theme, 3, 0),
+            skin: *s,
         }
     }
 
@@ -133,6 +135,10 @@ impl Screen {
 
     pub fn settled(&self) -> bool {
         self.toasts.is_settled() && self.tabs.is_settled()
+    }
+
+    pub fn skin(&self) -> &Skin {
+        &self.skin
     }
 
     pub fn paint(

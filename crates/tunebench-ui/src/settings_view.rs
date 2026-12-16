@@ -41,10 +41,14 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(facts: Facts, w: f32, h: f32) -> SettingsView {
+        SettingsView::with_look(facts, w, h, Look::cinema())
+    }
+
+    pub fn with_look(facts: Facts, w: f32, h: f32, look: Look) -> SettingsView {
         let mut nav = NavStack::new(ROOT);
         nav.push(PAGE);
         SettingsView {
-            ui: Ui::new(Look::cinema(), scale_for(w, h)),
+            ui: Ui::new(look, scale_for(w, h)),
             nav,
             screen: SettingsScreen::new(model(&facts)),
             query: facts.query.clone(),
@@ -175,6 +179,23 @@ impl SettingsView {
 
     pub fn set_value(&mut self, path: &str, v: Value) {
         self.screen.model.set(path, v);
+    }
+
+    pub fn theme_changed(&mut self) -> Option<String> {
+        let on_page = matches!(&self.screen.page, Page::Path(p) if p == crate::settings::APPEARANCE);
+        if !on_page {
+            return None;
+        }
+        let picked = match &self.screen.model.row(crate::settings::THEME)?.kind {
+            glass_bench::core::settings::RowKind::Picker { selected, .. } => *selected,
+            _ => return None,
+        };
+        let name = crate::theme::PRESETS.get(picked)?.to_string();
+        if name == self.facts.theme {
+            return None;
+        }
+        self.facts.theme = name.clone();
+        Some(name)
     }
 
     pub fn on_page(&self) -> Option<&str> {
