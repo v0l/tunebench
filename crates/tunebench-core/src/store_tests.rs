@@ -352,3 +352,86 @@ fn a_crash_after_the_write_keeps_it_listened_once_and_moves_on() {
     assert!(!ids(&s.queue().unwrap()).contains(&"a1"));
     assert_eq!(s.report().unwrap().listened, 1);
 }
+
+const CHANNELS: i64 = 70;
+const PER_FEED: i64 = 15;
+
+fn channel_id(c: i64) -> String {
+    format!("UC{c:022}")
+}
+
+fn feed_of(c: i64) -> Feed {
+    let id = channel_id(c);
+    let entries: Vec<(String, i64)> = (0..PER_FEED)
+        .map(|t| (format!("v{c:03}x{t:02}"), 100 + (c * PER_FEED + t) * 3))
+        .collect();
+    let borrowed: Vec<(&str, i64)> = entries.iter().map(|(i, d)| (i.as_str(), *d)).collect();
+    feed(&id, &borrowed)
+}
+
+fn refresh_all(s: &Store, now: i64) -> (usize, usize) {
+    (0..CHANNELS).fold((0, 0), |(n, k), c| {
+        let r = s.apply_feed(&channel_id(c), &feed_of(c), now).unwrap();
+        (n + r.new, k + r.known)
+    })
+}
+
+fn big_store(dir: &std::path::Path) -> Store {
+    let s = Store::open(&dir.join(DB_FILE)).unwrap();
+    let channels: Vec<ImportedChannel> = (0..CHANNELS)
+        .map(|c| chan(&channel_id(c), &format!("Channel {c}")))
+        .collect();
+    s.import_channels(&channels, 1).unwrap();
+    assert_eq!(refresh_all(&s, 2), ((CHANNELS * PER_FEED) as usize, 0));
+    s
+}
+
+#[test]
+fn a_seventy_channel_first_run_marks_older_heard_once_and_survives_restart_and_refresh() {
+    let d = tempfile::tempdir().unwrap();
+    let total = (CHANNELS * PER_FEED) as usize;
+    let cutoff = (100 + 600 * 3) * DAY;
+    {
+        let s = big_store(d.path());
+        assert_eq!(s.report().unwrap().unheard, total);
+        s.resume_or_head().unwrap();
+        let before = s.unheard_before(cutoff).unwrap();
+        assert_eq!(before, 599);
+        assert_eq!(s.mark_heard_before(cutoff, 500).unwrap(), before);
+        assert_eq!(s.report().unwrap().unheard, total - before);
+        assert_eq!(s.unheard_before(cutoff).unwrap(), 0);
+        assert_eq!(s.queue().unwrap().len(), total - before);
+    }
+    let s = Store::open(&d.path().join(DB_FILE)).unwrap();
+    assert_eq!(s.report().unwrap().unheard, total - 599);
+    assert_eq!(s.report().unwrap().listened, 599);
+    assert_eq!(refresh_all(&s, 900), (0, total));
+    assert_eq!(s.report().unwrap().unheard, total - 599);
+    assert_eq!(s.report().unwrap().listened, 599);
+}
+
+#[test]
+fn the_count_shown_for_mark_heard_is_the_number_marked_with_a_channel_switched_off() {
+    let d = tempfile::tempdir().unwrap();
+    let s = big_store(d.path());
+    s.resume_or_head().unwrap();
+    s.set_channel_enabled(&channel_id(3), false).unwrap();
+    let cutoff = (100 + 600 * 3) * DAY;
+    let shown = s.unheard_before(cutoff).unwrap();
+    let marked = s.mark_heard_before(cutoff, 500).unwrap();
+    assert_eq!(marked, shown);
+}
+
+#[test]
+fn an_unavailable_track_among_a_thousand_is_skipped_and_stays_unheard_after_mark_heard() {
+    let d = tempfile::tempdir().unwrap();
+    let s = big_store(d.path());
+    let head = s.resume_or_head().unwrap().unwrap().track.video_id;
+    let np = s.mark_unavailable(&head, "ERROR: Video unavailable", 100).unwrap().unwrap();
+    assert_ne!(np.track.video_id, head);
+    s.mark_heard_before(i64::MAX, 600).unwrap();
+    s.move_past(&head, 700).unwrap();
+    let t = s.track(&head).unwrap().unwrap();
+    assert!(t.unavailable.is_some());
+    assert_eq!(s.report().unwrap().unavailable, 1);
+}

@@ -624,6 +624,7 @@ impl Store {
         self.write(|tx| {
             tx.execute(
                 "UPDATE tracks SET listened_ms = ?2 WHERE listened_ms IS NULL AND published_ms < ?1
+                   AND channel_id IN (SELECT id FROM channels WHERE enabled = 1)
                    AND video_id IS NOT (SELECT video_id FROM player WHERE id = 1)",
                 params![before_ms, now_ms],
             )
