@@ -99,6 +99,11 @@ impl SettingsView {
         self.ui.focus() == Some(search_id())
     }
 
+    pub fn set_look(&mut self, look: Look) {
+        self.ui.look = look;
+        self.ui.reduced = look.theme.reduced_motion;
+    }
+
     fn leave_or_stay(&mut self) -> Closed {
         if self.screen.back() {
             Closed::Stay

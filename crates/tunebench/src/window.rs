@@ -423,6 +423,21 @@ impl Ui {
         log::info!("theme applied: {name}");
     }
 
+    fn cycle_theme(&mut self) {
+        let current = self.theme();
+        let next = tunebench_ui::theme::next(&current);
+        let _ = tunebench_core::config::set(&self.app.store, Key::Theme, &next);
+        log::info!("theme {current} -> {next}");
+        self.apply_theme();
+        if let Some(v) = self.settings.as_mut() {
+            let mut f = v.facts().clone();
+            f.theme = next.clone();
+            v.refresh(f);
+            v.set_look(tunebench_ui::theme::look_for(&next));
+        }
+        self.screen.say(&format!("Theme: {next}"));
+    }
+
     fn after_channels_changed(&mut self) {
         if self.refresh.is_some() {
             return;
@@ -527,8 +542,13 @@ impl Ui {
     }
 
     fn key(&mut self, k: KeyName, repeat: bool) {
-        if let Some(v) = self.settings.as_mut() {
-            v.key(k, repeat);
+        if self.settings.is_some() {
+            if k == KeyName::Char('t') && !self.settings.as_ref().unwrap().typing() {
+                self.cycle_theme();
+            }
+            if let Some(v) = self.settings.as_mut() {
+                v.key(k, repeat);
+            }
             return;
         }
         let r = self.app.key(k, repeat, now_ms()).map(|_| ());
