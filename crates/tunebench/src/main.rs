@@ -1,5 +1,7 @@
 mod checks;
 mod cli;
+mod play_check;
+mod player;
 
 use cli::Cmd;
 
@@ -26,7 +28,11 @@ fn main() -> std::process::ExitCode {
         }
         Cmd::Check { subscriptions, all } => checks::check(&subscriptions, all),
         Cmd::DbCheck => checks::db_check(),
-        Cmd::PlayCheck { .. } => Err("play check is not built yet".into()),
+        Cmd::PlayCheck {
+            video_id,
+            seconds,
+            from,
+        } => play_check::play_check(&video_id, seconds, from),
     };
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,

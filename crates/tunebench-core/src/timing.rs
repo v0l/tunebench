@@ -2,10 +2,16 @@ use std::time::Duration;
 
 pub const HUNG_FACTOR: u32 = 4;
 
-pub const LITERAL_LIMITS: &[(&str, &str)] = &[(
-    "HUNG_FACTOR",
-    "a run that takes this many times the slowest run ever recorded of the same kind is treated as hung; the base is measured, only the margin is chosen",
-)];
+pub const LITERAL_LIMITS: &[(&str, &str)] = &[
+    (
+        "HUNG_FACTOR",
+        "a run that takes this many times the slowest run ever recorded of the same kind is treated as hung; the base is measured, only the margin is chosen",
+    ),
+    (
+        "REOPENS_AFTER_REFUSAL",
+        "googlevideo refuses single requests with 403 (measured 2 of about 45 opens, 0 of 30 repeats on the same URLs), so one fresh resolve and reopen is tried before a track is shown as unavailable",
+    ),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

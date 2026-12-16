@@ -1,0 +1,292 @@
+use std::time::{Duration, Instant};
+
+use tunebench_core::store::Store;
+use tunebench_core::timing::{Deadline, Kind};
+use tunebench_core::ytdlp::{self, Resolved};
+use tunebench_core::now_ms;
+
+use crate::player::{Player, PlayerEvent};
+
+pub fn poll_tick() -> Duration {
+    lumina_video_core::packet_audio::NULL_OUTPUT_PERIOD
+}
+
+pub fn redact_urls(text: &str) -> String {
+    text.split(' ')
+        .map(|w| match w.find("://") {
+            Some(i) => {
+                let host_end = w[i + 3..].find('/').map(|e| i + 3 + e).unwrap_or(w.len());
+                let tail = if w.ends_with(':') { ":" } else { "" };
+                format!("{}/...{tail}", &w[..host_end])
+            }
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub struct Started {
+    pub player: Player,
+    pub resolved: Resolved,
+    pub opened: Instant,
+    pub attempts: u32,
+}
+
+pub fn start(
+    store: &Store,
+    video_id: &str,
+    from: Duration,
+    tick: Duration,
+) -> Result<Started, String> {
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let run = ytdlp::resolve(video_id, &store.deadline(Kind::Resolve)?);
+        store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
+        let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;
+        println!(
+            "resolve {attempt}: {} ms, {} {} {} Hz {} ch, {} s",
+            run.took.as_millis(),
+            resolved.container.as_deref().unwrap_or("?"),
+            resolved.codec.as_deref().unwrap_or("?"),
+            resolved.sample_rate.map(|x| x.to_string()).unwrap_or("?".into()),
+            resolved.channels.map(|x| x.to_string()).unwrap_or("?".into()),
+            resolved.duration.map(|d| d.as_secs().to_string()).unwrap_or("?".into()),
+        );
+        let deadline = store.deadline(Kind::FirstSound)?;
+        let opened = Instant::now();
+        let mut player = Player::open(&resolved.url, from, 100)?;
+        match wait_first_sound(&mut player, &deadline, opened, tick) {
+            Ok(after) => {
+                store.record_timing(Kind::FirstSound, now_ms(), after, true)?;
+                return Ok(Started {
+                    player,
+                    resolved,
+                    opened,
+                    attempts: attempt,
+                });
+            }
+            Err(e) => {
+                store.record_timing(Kind::FirstSound, now_ms(), opened.elapsed(), false)?;
+                let e = redact_urls(&e);
+                if ytdlp::open_was_refused(&e) && attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
+                    println!("open {attempt} refused ({e}), resolving again");
+                    continue;
+                }
+                return Err(format!("no sound after {attempt} attempts: {e}"));
+            }
+        }
+    }
+}
+
+fn wait_first_sound(
+    player: &mut Player,
+    deadline: &Deadline,
+    opened: Instant,
+    tick: Duration,
+) -> Result<Duration, String> {
+    loop {
+        for ev in player.poll() {
+            match ev {
+                PlayerEvent::FirstSound { after } => return Ok(after),
+                PlayerEvent::Failed(e) => return Err(e),
+                _ => {}
+            }
+        }
+        if deadline.limit.is_some_and(|l| opened.elapsed() > l) {
+            return Err(format!(
+                "nothing played in {} ms (deadline {})",
+                opened.elapsed().as_millis(),
+                deadline.describe()
+            ));
+        }
+        std::thread::sleep(tick);
+    }
+}
+
+pub fn play_check(video_id: &str, seconds: Option<u64>, from: Option<u64>) -> Result<(), String> {
+    Player::set_null_output(true);
+    let store = Store::open_default()?;
+    let tick = poll_tick();
+    let from = Duration::from_secs(from.unwrap_or(0));
+    println!(
+        "first sound deadline: {}",
+        store.deadline(Kind::FirstSound)?.describe()
+    );
+    let clicked = Instant::now();
+    let Started {
+        mut player,
+        resolved,
+        opened,
+        attempts,
+    } = start(&store, video_id, from, tick)?;
+    println!(
+        "first sound: {} ms after open, {} ms after resolve start, {attempts} attempt(s)",
+        player.first_sound().unwrap_or_default().as_millis(),
+        clicked.elapsed().as_millis()
+    );
+    let listen = match (seconds, resolved.duration) {
+        (Some(s), _) => from + Duration::from_secs(s),
+        (None, Some(d)) => d,
+        (None, None) => return Err("no --seconds and yt-dlp gave no duration".into()),
+    };
+    let mut samples: Vec<(Duration, Duration)> = Vec::new();
+    let mut ended = false;
+    let mut next_print = Duration::ZERO;
+    let mut pause_report: Option<String> = None;
+    let mut before_pause = 0;
+    let halfway = from + listen.saturating_sub(from) / 2;
+    while !ended {
+        for ev in player.poll() {
+            match ev {
+                PlayerEvent::Position(p) => {
+                    let wall = opened.elapsed();
+                    samples.push((wall, p));
+                    if wall >= next_print {
+                        let rd = player.reading();
+                        println!(
+                            "clock: wall {:>6} ms  position {:>6} ms  played {} frames  peak {:.2}",
+                            wall.as_millis(),
+                            p.as_millis(),
+                            rd.samples_played,
+                            rd.peak
+                        );
+                        next_print = wall + Duration::from_secs(1);
+                    }
+                }
+                PlayerEvent::Ended => ended = true,
+                PlayerEvent::Failed(e) => return Err(redact_urls(&e)),
+                PlayerEvent::FirstSound { .. } => {}
+            }
+        }
+        let at = samples.last().map(|(_, p)| *p).unwrap_or_default();
+        if seconds.is_some() && at >= listen {
+            break;
+        }
+        if pause_report.is_none() && at >= halfway {
+            before_pause = samples.len();
+            pause_report = Some(pause_hold(&mut player, Duration::from_secs(1)));
+        }
+        std::thread::sleep(tick);
+    }
+    if let Some(line) = &pause_report {
+        println!("{line}");
+    }
+    let rd = player.reading();
+    println!(
+        "decoder: {} {} Hz {} ch, output {}, underruns {}",
+        rd.codec.as_deref().unwrap_or("?"),
+        rd.source_rate,
+        rd.source_channels,
+        rd.output.as_deref().unwrap_or("?"),
+        rd.underruns
+    );
+    let steady = if before_pause > 1 {
+        &samples[..before_pause]
+    } else {
+        &samples[..]
+    };
+    let verdict = clock_verdict(steady);
+    let after = clock_verdict(&samples[before_pause.min(samples.len())..]);
+    println!("{}", verdict.line);
+    if before_pause > 0 {
+        println!("after resume {}", after.line);
+    }
+    if let Some((_, p)) = samples.first() {
+        println!(
+            "start: first position {} ms, asked for {} ms",
+            p.as_millis(),
+            from.as_millis()
+        );
+    }
+    println!(
+        "ended: {ended}{}",
+        samples
+            .last()
+            .map(|(_, p)| format!(" at {} ms of {} ms", p.as_millis(), listen.as_millis()))
+            .unwrap_or_default()
+    );
+    if !verdict.advancing || (before_pause > 0 && !after.advancing) {
+        return Err("the playback clock did not advance".into());
+    }
+    Ok(())
+}
+
+fn pause_hold(player: &mut Player, hold: Duration) -> String {
+    let before = player.position();
+    player.set_paused(true);
+    std::thread::sleep(hold);
+    let held = player.position();
+    player.set_paused(false);
+    format!(
+        "pause: clock moved {} ms while paused for {} ms (output latency allowance {} ms)",
+        held.saturating_sub(before).as_millis(),
+        hold.as_millis(),
+        player.clock_tolerance().as_millis()
+    )
+}
+
+pub struct ClockVerdict {
+    pub advancing: bool,
+    pub line: String,
+}
+
+pub fn clock_verdict(samples: &[(Duration, Duration)]) -> ClockVerdict {
+    let (Some(first), Some(last)) = (samples.first(), samples.last()) else {
+        return ClockVerdict {
+            advancing: false,
+            line: "clock: no position after the first sound".into(),
+        };
+    };
+    let monotonic = samples.windows(2).all(|w| w[1].1 >= w[0].1);
+    let wall = last.0.saturating_sub(first.0);
+    let media = last.1.saturating_sub(first.1);
+    let rate = if wall.is_zero() {
+        0.0
+    } else {
+        media.as_secs_f64() / wall.as_secs_f64()
+    };
+    ClockVerdict {
+        advancing: monotonic && media > Duration::ZERO,
+        line: format!(
+            "clock: {} ms of media over {} ms of wall time (rate {rate:.3}), monotonic {monotonic}, {} readings",
+            media.as_millis(),
+            wall.as_millis(),
+            samples.len()
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ms(v: u64) -> Duration {
+        Duration::from_millis(v)
+    }
+
+    #[test]
+    fn a_clock_that_moves_forward_passes() {
+        let v = clock_verdict(&[(ms(0), ms(0)), (ms(500), ms(490)), (ms(1000), ms(1000))]);
+        assert!(v.advancing, "{}", v.line);
+        assert!(v.line.contains("rate 1.000"), "{}", v.line);
+    }
+
+    #[test]
+    fn a_stuck_or_backward_clock_fails() {
+        assert!(!clock_verdict(&[(ms(0), ms(5)), (ms(900), ms(5))]).advancing);
+        assert!(!clock_verdict(&[(ms(0), ms(50)), (ms(900), ms(40))]).advancing);
+        assert!(!clock_verdict(&[]).advancing);
+    }
+
+    #[test]
+    fn stream_urls_are_cut_to_their_host_in_messages() {
+        let e = "Open failed: Failed to open https://rr2.example.invalid/videoplayback?ip=1.2.3.4&sig=x: Server returned 403";
+        let r = redact_urls(e);
+        assert_eq!(
+            r,
+            "Open failed: Failed to open https://rr2.example.invalid/...: Server returned 403"
+        );
+        assert!(ytdlp::open_was_refused(&r));
+    }
+}

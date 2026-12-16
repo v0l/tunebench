@@ -13,3 +13,4 @@ tunebench-core = { path = "../tunebench-core" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 log = "0.4"
 env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
+lumina-video-core = { default-features = false, features = ["ffmpeg", "pulse-audio"], git = "https://github.com/v0l/lumina-video.git", rev = "bad3a1d86917a375ea1a55479e78cf9d3be2769d" }

@@ -6,7 +6,7 @@ pub enum Cmd {
     Help,
     Check { subscriptions: PathBuf, all: bool },
     DbCheck,
-    PlayCheck { video_id: String, seconds: Option<u64> },
+    PlayCheck { video_id: String, seconds: Option<u64>, from: Option<u64> },
 }
 
 pub const USAGE: &str = "usage:
@@ -17,9 +17,9 @@ pub const USAGE: &str = "usage:
       resolve the oldest new track with yt-dlp and report; never touches your data
   tunebench db check
       open your store, run an integrity check and print what it holds
-  tunebench play check <video id> [--seconds N]
-      headless: resolve and play the track to a null sink, report time to first sound
-      and the playback clock";
+  tunebench play check <video id> [--seconds N] [--from N]
+      headless: resolve and play the track to a null sink (from N seconds in), report
+      time to first sound, the playback clock and whether the end was reached";
 
 pub fn parse(args: &[String]) -> Result<Cmd, String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -37,19 +37,28 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
             })
         }
         ["db", "check"] => Ok(Cmd::DbCheck),
-        ["play", "check", id] if video_id_ok(id) => Ok(Cmd::PlayCheck {
-            video_id: id.to_string(),
-            seconds: None,
-        }),
-        ["play", "check", id, "--seconds", n] if video_id_ok(id) => {
-            let n: u64 = n
-                .parse()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| format!("--seconds wants a whole number above 0, got {n}"))?;
+        ["play", "check", id, rest @ ..] if video_id_ok(id) => {
+            let mut seconds = None;
+            let mut from = None;
+            let mut it = rest.iter();
+            while let Some(flag) = it.next() {
+                let slot = match *flag {
+                    "--seconds" if seconds.is_none() => &mut seconds,
+                    "--from" if from.is_none() => &mut from,
+                    other => return Err(format!("unknown play check argument: {other}")),
+                };
+                let n = it.next().ok_or_else(|| format!("{flag} wants a number"))?;
+                let n: u64 = n
+                    .parse()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| format!("{flag} wants a whole number above 0, got {n}"))?;
+                *slot = Some(n);
+            }
             Ok(Cmd::PlayCheck {
                 video_id: id.to_string(),
-                seconds: Some(n),
+                seconds,
+                from,
             })
         }
         [] => Err("the desktop window is not built yet; give a command".into()),
@@ -94,7 +103,16 @@ mod tests {
             p(&["play", "check", "PvXoR5-Opoo", "--seconds", "5"]),
             Ok(Cmd::PlayCheck {
                 video_id: "PvXoR5-Opoo".into(),
-                seconds: Some(5)
+                seconds: Some(5),
+                from: None,
+            })
+        );
+        assert_eq!(
+            p(&["play", "check", "PvXoR5-Opoo", "--from", "290"]),
+            Ok(Cmd::PlayCheck {
+                video_id: "PvXoR5-Opoo".into(),
+                seconds: None,
+                from: Some(290),
             })
         );
     }
@@ -110,6 +128,9 @@ mod tests {
             vec!["play", "check", "a/b"],
             vec!["play", "check", "x", "--seconds", "0"],
             vec!["play", "check", "x", "--seconds", "soon"],
+            vec!["play", "check", "x", "--seconds"],
+            vec!["play", "check", "x", "--seconds", "1", "--seconds", "2"],
+            vec!["play", "check", "x", "--loud", "1"],
             vec![],
         ] {
             assert!(p(&bad).is_err(), "{bad:?} should be refused");

@@ -32,6 +32,12 @@ pub enum ResolveError {
     Bad(String),
 }
 
+pub const REOPENS_AFTER_REFUSAL: u32 = 1;
+
+pub fn open_was_refused(player_error: &str) -> bool {
+    player_error.contains("403")
+}
+
 impl ResolveError {
     pub fn marks_unavailable(&self) -> bool {
         matches!(self, ResolveError::Unavailable(_))
@@ -224,6 +230,12 @@ mod tests {
     use super::*;
 
     const OUT: &str = r#"{"id": "vid00000001", "url": "https://example.invalid/videoplayback?expire=1797439163&itag=251&source=youtube", "duration": 296, "uploader": "Made Up Beats", "channel_id": "UCaaaaaaaaaaaaaaaaaaaaaa", "format_id": "251", "ext": "webm", "acodec": "opus", "abr": 129.4, "asr": 48000, "audio_channels": 2, "http_headers": {"User-Agent": "UA", "Accept": "*/*"}}"#;
+
+    #[test]
+    fn a_refused_open_is_told_apart_from_other_player_errors() {
+        assert!(open_was_refused("Open failed: Server returned 403 Forbidden (access denied)"));
+        assert!(!open_was_refused("Open failed: Invalid data found when processing input"));
+    }
 
     #[test]
     fn the_print_line_gives_the_stream_and_its_format() {
