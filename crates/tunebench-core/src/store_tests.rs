@@ -199,7 +199,11 @@ fn marking_everything_older_than_a_date_heard_spares_the_current_track() {
     let d = tempfile::tempdir().unwrap();
     let s = seeded(d.path());
     s.resume_or_head().unwrap();
+    assert_eq!(s.oldest_unheard_ms().unwrap(), Some(10 * DAY));
+    assert_eq!(s.unheard_before(21 * DAY).unwrap(), 2);
     assert_eq!(s.mark_heard_before(21 * DAY, 500).unwrap(), 2);
+    assert_eq!(s.unheard_before(21 * DAY).unwrap(), 0);
+    assert_eq!(s.unheard_by_channel().unwrap().get(B), Some(&1));
     assert_eq!(ids(&s.queue().unwrap()), ["a1", "b2", "a3"]);
     let np = s.move_past("a1", 600).unwrap().unwrap();
     assert_eq!(np.track.video_id, "b2");

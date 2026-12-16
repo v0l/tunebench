@@ -4,28 +4,41 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use glass_bench::core::input::KeyName;
+use glass_bench::core::input::{Button, Event, KeyName, Point};
 use glass_bench::render::image_out::write_png;
 use glass_bench::winit_keys::key_name_physical;
-use glass_bench::{Gpu, Renderer, Skin, Theme};
+use glass_bench::{Gpu, Painter, Rect, Renderer, Skin, Theme};
+use lumina_video_core::audio_output::OutputDevice;
 use tunebench_core::net;
 use tunebench_core::store::Store;
 use tunebench_core::timing::Kind;
-use tunebench_core::now_ms;
+use tunebench_core::{import, now_ms};
 use tunebench_ui::app::{Action, App, Playback, View};
 use tunebench_ui::screen::{Hit, Hits, Model, Now, Row, Screen};
+use tunebench_ui::settings::{DAY_MS, Facts, Request, cutoff_ms, facts_from};
+use tunebench_ui::settings_view::{Closed, SettingsView};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
+use crate::checks::fmt_dur;
 use crate::playback::{LuminaPlayback, Measured, Timings};
 
 pub const VOLUME_KEY: &str = "volume";
+pub const OUTPUT_KEY: &str = "audio_output";
+pub const IMPORT_PATH_KEY: &str = "import_path";
+pub const IMPORT_FILES: [&str; 3] = ["subscriptions.json", "subscriptions.csv", "subscriptions.opml"];
+pub const EXPORT_FILE: &str = "liked.txt";
+
+fn ms_dur(ms: i64) -> Duration {
+    Duration::from_millis(ms.max(0) as u64)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     Key(KeyName),
+    Type(String),
     Wait(Duration),
     Shot(PathBuf),
     Quit,
@@ -41,6 +54,7 @@ pub fn parse_script(text: &str) -> Result<Vec<Step>, String> {
                 .map(|m| Step::Wait(Duration::from_millis(m)))
                 .map_err(|_| format!("wait wants milliseconds, got {ms}")),
             Some(("shot", path)) => Ok(Step::Shot(PathBuf::from(path))),
+            Some(("type", text)) => Ok(Step::Type(text.to_string())),
             Some(("key", k)) => key_by_name(k)
                 .map(Step::Key)
                 .ok_or_else(|| format!("unknown key {k}")),
@@ -137,6 +151,9 @@ pub struct Ui {
     shot_to: Option<PathBuf>,
     wait_until: Option<Instant>,
     error: Option<String>,
+    settings: Option<SettingsView>,
+    cutoff_days: u32,
+    outputs: Vec<OutputDevice>,
 }
 
 fn timings(store: &Store) -> Result<Timings, String> {
@@ -159,7 +176,16 @@ impl Ui {
             .map(|p| p.join("thumbs"))
             .ok_or("store has no folder")?;
         let playback = LuminaPlayback::new(timings(&store)?);
-        let app = App::new(store, playback, volume)?;
+        if let Some(id) = store.setting(OUTPUT_KEY)?.filter(|s| !s.is_empty()) {
+            lumina_video_core::audio_output::set_preferred_output(Some(id));
+        }
+        let export_to = store
+            .path()
+            .parent()
+            .map(|p| p.join(EXPORT_FILE))
+            .ok_or("store has no folder")?;
+        let mut app = App::new(store, playback, volume)?;
+        app.export_to = export_to;
         let skin = Skin::new(Theme::cinema());
         Ok(Ui {
             screen: Screen::new(&skin),
@@ -182,7 +208,157 @@ impl Ui {
             shot_to: None,
             wait_until: None,
             error: None,
+            settings: None,
+            cutoff_days: 0,
+            outputs: Vec::new(),
         })
+    }
+
+    fn default_cutoff_days(&self) -> u32 {
+        net::next_refresh(&self.app.store)
+            .ok()
+            .and_then(|p| p.shortest_window)
+            .map(|w| (w.as_millis() as i64 / DAY_MS) as u32)
+            .unwrap_or(0)
+    }
+
+    fn subscriptions_file(&self) -> PathBuf {
+        if let Some(p) = self.app.store.setting(IMPORT_PATH_KEY).ok().flatten() {
+            return PathBuf::from(p);
+        }
+        let dir = self.config_dir();
+        IMPORT_FILES
+            .iter()
+            .map(|f| dir.join(f))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| dir.join(IMPORT_FILES[0]))
+    }
+
+    fn config_dir(&self) -> PathBuf {
+        self.app
+            .store
+            .path()
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    }
+
+    fn facts(&self) -> Result<Facts, String> {
+        let query = self.settings.as_ref().map(|s| s.query.clone()).unwrap_or_default();
+        let mut f = facts_from(&self.app.store, &query, self.cutoff_days, now_ms())?;
+        if let Some((started, _)) = self.app.store.last_refresh()? {
+            f.last_refresh = format!("{} ago", fmt_dur(Some(ms_dur(now_ms() - started))));
+        }
+        f.next_refresh = if self.refresh.is_some() {
+            "running now".into()
+        } else {
+            format!(
+                "in {}",
+                fmt_dur(Some(self.next_refresh.saturating_duration_since(Instant::now())))
+            )
+        };
+        f.outputs = std::iter::once("System default".to_string())
+            .chain(self.outputs.iter().map(|o| o.name.clone()))
+            .collect();
+        let chosen = self.app.store.setting(OUTPUT_KEY)?;
+        f.output = chosen
+            .and_then(|id| self.outputs.iter().position(|o| o.id == id))
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        f.import_path = self.subscriptions_file().display().to_string();
+        Ok(f)
+    }
+
+    fn open_settings(&mut self) {
+        self.outputs = lumina_video_core::audio_output::output_devices();
+        if self.cutoff_days == 0 {
+            self.cutoff_days = self.default_cutoff_days();
+        }
+        let (w, h) = self.size();
+        match self.facts() {
+            Ok(f) => self.settings = Some(SettingsView::new(f, w, h)),
+            Err(e) => self.screen.say(&e),
+        }
+    }
+
+    fn size(&self) -> (f32, f32) {
+        self.live
+            .as_ref()
+            .map(|l| (l.config.width as f32, l.config.height as f32))
+            .unwrap_or((1.0, 1.0))
+    }
+
+    fn settings_requests(&mut self) {
+        let Some(view) = self.settings.as_mut() else { return };
+        let requests = view.take_requests();
+        if requests.is_empty() {
+            return;
+        }
+        for r in requests {
+            let out = self.handle(r);
+            self.act(out);
+        }
+        match self.facts() {
+            Ok(f) => {
+                if let Some(v) = self.settings.as_mut() {
+                    v.refresh(f);
+                }
+            }
+            Err(e) => self.screen.say(&e),
+        }
+    }
+
+    fn handle(&mut self, r: Request) -> Result<(), String> {
+        let store = &self.app.store;
+        match r {
+            Request::SetChannel { id, on } => {
+                store.set_channel_enabled(&id, on)?;
+                self.app.reload()?;
+            }
+            Request::Import => {
+                let file = self.subscriptions_file();
+                let text = std::fs::read_to_string(&file)
+                    .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+                let channels = import::import(&text)?;
+                let rep = store.import_channels(&channels, now_ms())?;
+                self.screen.say(&format!(
+                    "Imported {} channels, {} new",
+                    channels.len(),
+                    rep.added
+                ));
+                self.next_refresh = Instant::now();
+            }
+            Request::Refresh => {
+                if self.refresh.is_none() {
+                    self.start_refresh();
+                    self.screen.say("Refreshing");
+                }
+            }
+            Request::CutoffDays(d) => self.cutoff_days = d,
+            Request::MarkHeard => {
+                let f = self.facts()?;
+                let n = self.app.store.mark_heard_before(cutoff_ms(&f), now_ms())?;
+                self.app.reload()?;
+                self.screen.say(&format!("Marked {n} tracks heard"));
+            }
+            Request::RetryUnavailable => {
+                let n = store.clear_unavailable()?;
+                self.app.reload()?;
+                self.screen.say(&format!("{n} tracks will be tried again"));
+            }
+            Request::ExportLiked => self.app.act(Action::ExportLiked, now_ms())?,
+            Request::Output(i) => {
+                let chosen = i.checked_sub(1).and_then(|k| self.outputs.get(k)).cloned();
+                let id = chosen.as_ref().map(|o| o.id.clone());
+                lumina_video_core::audio_output::set_preferred_output(id.clone());
+                self.app.store.set_setting(OUTPUT_KEY, id.as_deref().unwrap_or(""))?;
+                self.screen.say(&format!(
+                    "Audio output: {}, from the next track",
+                    chosen.map(|o| o.name).unwrap_or_else(|| "System default".into())
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn start_refresh(&mut self) {
@@ -242,11 +418,44 @@ impl Ui {
     }
 
     fn key(&mut self, k: KeyName, repeat: bool) {
+        if let Some(v) = self.settings.as_mut() {
+            v.key(k, repeat);
+            return;
+        }
         let r = self.app.key(k, repeat, now_ms()).map(|_| ());
         self.act(r);
+        self.sync_settings();
+    }
+
+    fn text(&mut self, t: &str) {
+        if let Some(v) = self.settings.as_mut() {
+            v.push(Event::Text(t.to_string()));
+        }
+    }
+
+    fn sync_settings(&mut self) {
+        if self.app.view == View::Settings && self.settings.is_none() {
+            self.open_settings();
+        }
     }
 
     fn click(&mut self) {
+        if let Some(v) = self.settings.as_mut() {
+            let at = Point {
+                x: self.cursor.0,
+                y: self.cursor.1,
+            };
+            v.push(Event::PointerMoved(at));
+            v.push(Event::PointerButton {
+                button: Button::Left,
+                down: true,
+            });
+            v.push(Event::PointerButton {
+                button: Button::Left,
+                down: false,
+            });
+            return;
+        }
         let Some(hit) = self.hits.at(self.cursor.0, self.cursor.1) else {
             return;
         };
@@ -257,6 +466,7 @@ impl Ui {
                     View::Playing => Action::ShowPlaying,
                     View::Queue => Action::ShowQueue,
                     View::Liked => Action::ShowLiked,
+                    View::Settings => Action::OpenSettings,
                 },
                 now_ms(),
             ),
@@ -266,6 +476,7 @@ impl Ui {
             }
         };
         self.act(r);
+        self.sync_settings();
     }
 
     fn model(&mut self, r: &mut Renderer) -> Model {
@@ -341,6 +552,15 @@ impl Ui {
         while !self.script.is_empty() {
             match self.script.remove(0) {
                 Step::Key(k) => self.key(k, false),
+                Step::Type(t) => {
+                    if self.settings.as_ref().is_some_and(SettingsView::typing) {
+                        self.text(&t);
+                    } else {
+                        for c in t.chars() {
+                            self.key(KeyName::Char(c), false);
+                        }
+                    }
+                }
                 Step::Wait(d) => {
                     self.wait_until = Some(Instant::now() + d);
                     return;
@@ -418,7 +638,15 @@ impl ApplicationHandler for Ui {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 let k = key_name_physical(&event.logical_key, &event.physical_key);
-                self.key(k, event.repeat);
+                let typed = event
+                    .text
+                    .as_deref()
+                    .filter(|t| t.chars().all(|c| !c.is_control()))
+                    .map(str::to_string);
+                match (self.settings.as_ref().is_some_and(SettingsView::typing), typed) {
+                    (true, Some(t)) => self.text(&t),
+                    _ => self.key(k, event.repeat),
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = (position.x as f32, position.y as f32);
@@ -454,10 +682,27 @@ impl Ui {
         let Some(mut l) = self.live.take() else { return };
         let (w, h) = (l.config.width as f32, l.config.height as f32);
         let model = self.model(&mut l.renderer);
-        let (p, hits) = self.screen.paint(&mut l.renderer, &self.skin, &model, w, h);
+        let (mut p, hits) = self.screen.paint(&mut l.renderer, &self.skin, &model, w, h);
         self.hits = hits;
         self.visible = self.hits.rows.iter().map(|(_, i)| *i).min().unwrap_or(0)
             ..self.hits.rows.iter().map(|(_, i)| *i + 1).max().unwrap_or(0);
+        if let Some(v) = self.settings.as_mut() {
+            let closed = v.frame(&mut l.renderer, w, h, dt);
+            p = Painter::new(w, h);
+            tunebench_ui::screen::backdrop(
+                &mut p,
+                &self.skin,
+                model.now.as_ref().map(|n| &n.row),
+                Rect::new(0.0, 0.0, w, h),
+            );
+            v.paint(&mut p);
+            self.screen.paint_toasts(&mut p, &mut l.renderer, &self.skin, w, h);
+            if closed == Closed::Leave {
+                self.settings = None;
+                self.app.view = View::Playing;
+            }
+        }
+        self.settings_requests();
         if let Some(path) = self.shot_to.take() {
             match l.renderer.render(&p).and_then(|_| l.renderer.read_rgba()) {
                 Ok((pw, ph, rgba)) => match write_png(&path, pw, ph, &rgba) {
@@ -494,13 +739,14 @@ mod tests {
 
     #[test]
     fn a_script_reads_keys_waits_shots_and_quit() {
-        let s = parse_script("key:space, wait:500, key:l, shot:/tmp/a.png, quit").unwrap();
+        let s = parse_script("key:space, wait:500, key:l, type:mon, shot:/tmp/a.png, quit").unwrap();
         assert_eq!(
             s,
             vec![
                 Step::Key(KeyName::Space),
                 Step::Wait(Duration::from_millis(500)),
                 Step::Key(KeyName::Char('l')),
+                Step::Type("mon".into()),
                 Step::Shot(PathBuf::from("/tmp/a.png")),
                 Step::Quit,
             ]

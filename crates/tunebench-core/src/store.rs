@@ -585,6 +585,41 @@ impl Store {
         })
     }
 
+    pub fn unheard_by_channel(&self) -> Result<std::collections::HashMap<String, usize>> {
+        let mut s = self
+            .conn
+            .prepare("SELECT channel_id, COUNT(*) FROM tracks WHERE listened_ms IS NULL GROUP BY channel_id")
+            .map_err(err)?;
+        let rows = s
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize)))
+            .map_err(err)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(err)
+    }
+
+    pub fn unheard_before(&self, before_ms: i64) -> Result<usize> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM tracks t JOIN channels c ON c.id = t.channel_id
+                 WHERE t.listened_ms IS NULL AND c.enabled = 1 AND t.published_ms < ?1
+                   AND t.video_id IS NOT (SELECT video_id FROM player WHERE id = 1)",
+                [before_ms],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|n| n as usize)
+            .map_err(err)
+    }
+
+    pub fn oldest_unheard_ms(&self) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT MIN(t.published_ms) FROM tracks t JOIN channels c ON c.id = t.channel_id
+                 WHERE t.listened_ms IS NULL AND c.enabled = 1",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(err)
+    }
+
     pub fn mark_heard_before(&self, before_ms: i64, now_ms: i64) -> Result<usize> {
         self.write(|tx| {
             tx.execute(

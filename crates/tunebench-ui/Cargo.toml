@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 tunebench-core = { path = "../tunebench-core" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 glass_bench = { workspace = true, features = ["bundled-fonts"] }
 
 [dev-dependencies]

@@ -21,7 +21,9 @@ tunebench refresh
 tunebench
 ```
 
-Keys: Space play or pause, N or Right next (marks the track heard), P or Left previous, L like, Up and Down move the list cursor, Enter play the chosen row, Q queue, K liked, Esc back, comma and full stop seek, minus and equals volume. `tunebench --help` lists the headless checks.
+Keys: Space play or pause, N or Right next (marks the track heard), P or Left previous, L like, Up and Down move the list cursor, Enter play the chosen row, Q queue, K liked, U unlike the chosen liked track, E export the Liked list to `liked.txt` beside the database, S settings, Esc back, comma and full stop seek, minus and equals volume. `tunebench --help` lists the headless checks.
+
+Settings has the channel list with a search box and a switch per channel, Import (reads the file last given to `tunebench import`, or `subscriptions.json`, `.csv` or `.opml` in the data folder), Refresh now, mark everything older than a date as heard, retry unavailable tracks, and the audio output.
 
 ## Data
 

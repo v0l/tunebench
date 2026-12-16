@@ -119,6 +119,9 @@ pub fn import_file(file: &std::path::Path) -> Result<(), String> {
     let channels = import::import(&text)?;
     let store = Store::open_default()?;
     let r = store.import_channels(&channels, now_ms())?;
+    if let Ok(full) = std::fs::canonicalize(file) {
+        store.set_setting(crate::window::IMPORT_PATH_KEY, &full.to_string_lossy())?;
+    }
     println!(
         "imported {} channels into {}: {} new, {} already known",
         channels.len(),

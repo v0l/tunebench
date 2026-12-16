@@ -16,7 +16,7 @@ pub const USAGE: &str = "usage:
   tunebench
       open the player window
   tunebench --script <steps>
-      open the window and run steps such as key:space,wait:3000,shot:/tmp/a.png,quit
+      open the window and run steps such as key:space,type:mon,wait:3000,shot:/tmp/a.png,quit
   tunebench import <subscriptions file>
       add the channels from a JSON list, a Takeout subscriptions.csv or an OPML file
   tunebench refresh

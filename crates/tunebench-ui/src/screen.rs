@@ -4,8 +4,9 @@ use glass_bench::ui::{
     ChipState, ColumnWidth, CoverLayer, Glow, Hint, Icon, ListMetrics, ListView, SeekSpec,
     Segment, SegmentedConfig, SegmentedState, ThemedText, ToastConfig, ToastStack, chip,
     chip_ink, cover_image, cover_layers, dimmed_backdrop, fade_to_ink, glass, glowing_backdrop,
-    hint_bar, hint_bar_layout, icon, layout_segments, layout_toasts, list_view, measure_segments,
-    measure_toasts, message_in, seek_bar, seek_times, segmented_control, themed_text, toast_stack,
+    glyph, hint_bar, hint_bar_layout, icon, layout_segments, layout_toasts_broken, list_view,
+    measure_segments, measure_toasts, message_in, seek_bar, seek_times, segmented_control,
+    themed_text, toast_stack, Glyph, TextMeasure, chip_label,
 };
 use glass_bench::{Color, Painter, Rect, Scale, Skin, TextAlign, TextStyle, TextureId};
 
@@ -75,6 +76,13 @@ pub enum Hit {
     Row(usize),
 }
 
+pub fn toast_config() -> ToastConfig {
+    ToastConfig {
+        max_lines: 3,
+        ..ToastConfig::default()
+    }
+}
+
 pub fn is_compact(w: f32, h: f32) -> bool {
     w < h || Scale::fit(w, h, DESIGN_H_DP, DESIGN_MIN_W_DP).width_dp < COMPACT_WIDTH_DP
 }
@@ -109,7 +117,7 @@ pub struct Screen {
 impl Screen {
     pub fn new(s: &Skin) -> Screen {
         Screen {
-            toasts: ToastStack::new(&s.theme, ToastConfig::default()),
+            toasts: ToastStack::new(&s.theme, toast_config()),
             tabs: SegmentedState::new(&s.theme, 3, 0),
         }
     }
@@ -146,24 +154,27 @@ impl Screen {
         } else {
             self.wide(&mut p, r, s, m, full, &mut hits);
         }
-        let toast_h = s.theme.spacing.tab_height * 2.0;
-        let toast_area = Rect::new(
-            gap(s),
-            full.h - toast_h - s.theme.spacing.tab_height - gap(s),
-            full.w - gap(s) * 2.0,
-            toast_h,
-        );
-        let views = self.toasts.views();
-        let measured = measure_toasts(r, s, &views);
-        let l = layout_toasts(&s.theme, &ToastConfig::default(), &views, &measured, toast_area);
-        toast_stack(&mut p, s, &views, &l);
         p.pop_transform();
+        self.paint_toasts(&mut p, r, s, w, h);
         let f = sc.factor;
         let px = |r: Rect| Rect::new(r.x * f, r.y * f, r.w * f, r.h * f);
         hits.buttons.iter_mut().for_each(|(r, _)| *r = px(*r));
         hits.rows.iter_mut().for_each(|(r, _)| *r = px(*r));
         hits.tabs.iter_mut().for_each(|(r, _)| *r = px(*r));
         (p, hits)
+    }
+
+    pub fn paint_toasts(&mut self, p: &mut Painter, r: &mut Renderer, s: &Skin, w: f32, h: f32) {
+        let sc = scale_for(w, h);
+        let full = Rect::new(0.0, 0.0, sc.width_dp, sc.height_dp);
+        p.push_scale_about(0.0, 0.0, sc.factor);
+        let cfg = toast_config();
+        let toast_area = Rect::new(gap(s), gap(s) * 0.5, full.w - gap(s) * 2.0, full.h * 0.5);
+        let views = self.toasts.views();
+        let measured = measure_toasts(r, s, &views);
+        let l = layout_toasts_broken(r, s, &cfg, &views, &measured, toast_area);
+        toast_stack(p, s, &views, &l);
+        p.pop_transform();
     }
 
     fn wide(&mut self, p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, hits: &mut Hits) {
@@ -185,34 +196,51 @@ impl Screen {
         let panel = Rect::new(left_w, g, full.w - left_w - g, bottom - g);
         glass(p, s, panel, s.theme.radii.panel * 0.5, 0.45);
         let inner = Rect::new(panel.x + g * 0.6, panel.y + g * 0.6, panel.w - g * 1.2, panel.h - g * 1.2);
-        let y = list_header(p, s, m, inner.x, inner.y, inner.w);
+        let y = list_header(p, r, s, m, inner.x, inner.y, inner.w, hits);
         list(p, s, m, Rect::new(inner.x, y, inner.w, inner.bottom() - y), false, hits);
         hints(p, r, s, m, full, full.h - g * 0.5);
+        let gear = small_button(s);
+        let at = Rect::new(full.w - g - gear, full.h - g * 0.5 - gear, gear, gear);
+        gear_button(p, s, at, hits);
     }
 
     fn phone(&mut self, p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, hits: &mut Hits) {
         let g = gap(s);
         let views = [View::Playing, View::Queue, View::Liked];
         let segs = [
-            Segment::new("Playing"),
+            Segment::new("Now"),
             Segment::new("Queue").count(m.unheard as u32),
             Segment::new("Liked").count(m.liked as u32),
         ];
         let cfg = SegmentedConfig::default();
+        let gear = small_button(s);
+        let gear_at = Rect::new(full.w - g - gear, g * 1.5, gear, gear);
+        let tabs_w = gear_at.x - g - s.theme.spacing.pill_gap;
+        let area = Rect::new(g, g * 1.5, tabs_w, 0.0);
         let measured = measure_segments(r, s, &segs, &cfg);
-        let l = layout_segments(&s.theme.segmented, &measured, Rect::new(g, g * 1.5, full.w - g * 2.0, 0.0), &cfg);
+        let mut l = layout_segments(&s.theme.segmented, &measured, area, &cfg);
+        let plain = [Segment::new("Now"), Segment::new("Queue"), Segment::new("Liked")];
+        let segs: &[Segment] = if l.rows > 1 {
+            let measured = measure_segments(r, s, &plain, &cfg);
+            l = layout_segments(&s.theme.segmented, &measured, area, &cfg);
+            &plain
+        } else {
+            &segs
+        };
         let selected = views.iter().position(|v| *v == m.view).unwrap_or(0);
         self.tabs.set_selected(selected);
         self.tabs.sync_focus(None);
         self.tabs.fit(&l);
-        segmented_control(p, s, &segs, &l, &self.tabs);
+        segmented_control(p, s, segs, &l, &self.tabs);
         for (i, rect) in l.rects.iter().enumerate() {
             hits.tabs.push((*rect, views[i]));
         }
-        let top = l.track.bottom() + g * 1.5;
+        let gear_at = Rect::new(gear_at.x, l.track.y + (l.track.h - gear) * 0.5, gear, gear);
+        gear_button(p, s, gear_at, hits);
+        let top = l.track.bottom().max(gear_at.bottom()) + g * 1.5;
         let body = Rect::new(g, top, full.w - g * 2.0, full.h - top - g);
         if m.view != View::Playing {
-            let y = list_header(p, s, m, body.x, body.y, body.w);
+            let y = list_header(p, r, s, m, body.x, body.y, body.w, hits);
             list(p, s, m, Rect::new(body.x, y, body.w, body.bottom() - y), true, hits);
             return;
         }
@@ -265,7 +293,7 @@ fn text(p: &mut Painter, s: &Skin, at: (f32, f32), t: &str, look: ThemedText) {
     themed_text(p, s, at, t, look);
 }
 
-fn backdrop(p: &mut Painter, s: &Skin, now: Option<&Row>, full: Rect) {
+pub fn backdrop(p: &mut Painter, s: &Skin, now: Option<&Row>, full: Rect) {
     let th = &s.theme;
     glowing_backdrop(
         p,
@@ -378,12 +406,33 @@ fn transport(p: &mut Painter, s: &Skin, t: &Transport, paused: bool, liked: bool
     }
 }
 
-fn list_header(p: &mut Painter, s: &Skin, m: &Model, x: f32, y: f32, w: f32) -> f32 {
+fn small_button(s: &Skin) -> f32 {
+    s.theme.spacing.tab_height.max(MIN_TOUCH_DP)
+}
+
+fn gear_button(p: &mut Painter, s: &Skin, at: Rect, hits: &mut Hits) {
+    chip(p, s, at, ChipState::Rest, s.theme.accent);
+    glyph(p, at, Glyph::Gear, chip_ink(s, ChipState::Rest));
+    hits.buttons.push((at, Action::OpenSettings));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn list_header(
+    p: &mut Painter,
+    r: &mut Renderer,
+    s: &Skin,
+    m: &Model,
+    x: f32,
+    y: f32,
+    w: f32,
+    hits: &mut Hits,
+) -> f32 {
     let t = &s.theme.type_scale;
     let (title, sub) = match m.view {
         View::Liked => (
             "Liked".to_string(),
             match m.liked {
+                0 => "none yet".to_string(),
                 1 => "1 track".to_string(),
                 n => format!("{n} tracks, newest like first"),
             },
@@ -398,7 +447,25 @@ fn list_header(p: &mut Painter, s: &Skin, m: &Model, x: f32, y: f32, w: f32) -> 
         &sub,
         ThemedText { size: t.hint, weight: t.medium, alpha: 0.6, width: w * 0.6, lines: 1, align: TextAlign::Right },
     );
-    y + line_h(s, t.title) + gap(s) * 0.5
+    let mut y = y + line_h(s, t.title) + gap(s) * 0.5;
+    if m.view == View::Liked && m.liked > 0 {
+        let h = small_button(s);
+        let size = t.hint;
+        let mut bx = x;
+        for (label, action, state) in [
+            ("Export", Action::ExportLiked, ChipState::Focus),
+            ("Unlike", Action::UnlikeCursor, ChipState::Rest),
+        ] {
+            let bw = r.width(label, size, t.bold) + h;
+            let rect = Rect::new(bx, y, bw, h);
+            chip(p, s, rect, state, s.theme.accent);
+            chip_label(p, s, rect, label, size, state);
+            hits.buttons.push((rect, action));
+            bx += bw + s.theme.spacing.pill_gap;
+        }
+        y += h + gap(s) * 0.5;
+    }
+    y
 }
 
 fn list(p: &mut Painter, s: &Skin, m: &Model, area: Rect, narrow: bool, hits: &mut Hits) {
@@ -473,12 +540,15 @@ fn hints(p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, bot
         Hint { key: "Space", label: if m.paused { "play" } else { "pause" } },
         Hint { key: "N", label: "next" },
         Hint { key: "L", label: "like" },
-        Hint { key: "Up Down", label: "move" },
     ];
     match m.view {
-        View::Liked => items.push(Hint { key: "Q", label: "queue" }),
+        View::Liked => {
+            items.push(Hint { key: "U", label: "unlike" });
+            items.push(Hint { key: "E", label: "export" });
+        }
         _ => items.push(Hint { key: "K", label: "liked" }),
     }
+    items.push(Hint { key: "S", label: "settings" });
     if m.view != View::Playing {
         items.push(Hint { key: "Esc", label: "back" });
     }

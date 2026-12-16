@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use glass_bench::core::scale::MIN_TOUCH_DP;
 use glass_bench::{Gpu, Renderer, Skin, Theme};
-use tunebench_ui::app::View;
+use tunebench_ui::app::{Action, View};
 use tunebench_ui::screen::{Model, Now, Row, Screen, scale_for};
 
 pub const SIZES: [(f32, f32); 5] = [
@@ -35,8 +35,8 @@ fn model(view: View, rows: usize, now: bool) -> Model {
         }),
         rows: (0..rows).map(row).collect(),
         cursor: 1.min(rows.saturating_sub(1)),
-        unheard: rows,
-        liked: rows / 3,
+        unheard: rows * 25,
+        liked: rows * 3,
         paused: false,
         now_ms: rows as i64 * 86_400_000,
         status: None,
@@ -97,9 +97,23 @@ fn the_wide_layout_shows_the_queue_beside_now_playing_and_the_phone_layout_uses_
     let (_, phone) = screen.paint(&mut r, &skin, &model(View::Playing, 40, true), 390.0, 844.0);
     assert!(phone.rows.is_empty());
     assert!(phone.tabs.len() >= 3);
+    let first = phone.tabs[0].0.y;
+    assert!(
+        phone.tabs.iter().take(3).all(|(r, _)| (r.y - first).abs() < 1.0),
+        "phone tabs wrap: {:?}",
+        phone.tabs
+    );
     let (_, phone_q) = screen.paint(&mut r, &skin, &model(View::Queue, 40, true), 390.0, 844.0);
     assert!(!phone_q.rows.is_empty());
-    assert!(phone_q.buttons.is_empty());
+    assert!(phone_q.buttons.iter().all(|(_, a)| *a == Action::OpenSettings));
+    assert!(phone.buttons.iter().any(|(_, a)| *a == Action::OpenSettings));
+    assert!(wide.buttons.iter().any(|(_, a)| *a == Action::OpenSettings));
+    for (w, h) in [(1280.0, 800.0), (390.0, 844.0)] {
+        let (_, liked) = screen.paint(&mut r, &skin, &model(View::Liked, 40, true), w, h);
+        for a in [Action::ExportLiked, Action::UnlikeCursor] {
+            assert!(liked.buttons.iter().any(|(_, x)| *x == a), "{w}x{h}: no {a:?} button");
+        }
+    }
 }
 
 #[test]
@@ -111,7 +125,11 @@ fn an_empty_store_and_an_empty_liked_list_still_lay_out() {
             let mut screen = Screen::new(&skin);
             let (_, hits) = screen.paint(&mut r, &skin, &model(view, 0, false), w, h);
             assert!(hits.rows.is_empty());
-            assert!(hits.buttons.is_empty());
+            assert!(
+                hits.buttons.iter().all(|(_, a)| *a == Action::OpenSettings),
+                "{w}x{h} {view:?}: {:?}",
+                hits.buttons
+            );
         }
     }
 }

@@ -18,17 +18,42 @@ pub enum Action {
     ShowQueue,
     ShowLiked,
     ShowPlaying,
+    UnlikeCursor,
+    ExportLiked,
+    OpenSettings,
 }
+
+pub const ALL_ACTIONS: [Action; 17] = [
+    Action::PlayPause,
+    Action::Next,
+    Action::Previous,
+    Action::Like,
+    Action::CursorUp,
+    Action::CursorDown,
+    Action::PlayCursor,
+    Action::SeekBack,
+    Action::SeekForward,
+    Action::VolumeUp,
+    Action::VolumeDown,
+    Action::ShowQueue,
+    Action::ShowLiked,
+    Action::ShowPlaying,
+    Action::UnlikeCursor,
+    Action::ExportLiked,
+    Action::OpenSettings,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     Playing,
     Queue,
     Liked,
+    Settings,
 }
 
 pub const SEEK_STEP_S: u64 = 10;
 pub const VOLUME_STEP: u32 = 5;
+pub const EXPORT_FILE: &str = "tunebench-liked.txt";
 
 pub fn keymap() -> KeyMap<Action> {
     KeyMap::new()
@@ -55,6 +80,10 @@ pub fn keymap() -> KeyMap<Action> {
         .bind(KeyName::Char('q'), Mode::Any, Action::ShowQueue)
         .bind(KeyName::Char('k'), Mode::Any, Action::ShowLiked)
         .bind(KeyName::Char('o'), Mode::Any, Action::ShowPlaying)
+        .bind(KeyName::Char('u'), Mode::Any, Action::UnlikeCursor)
+        .bind(KeyName::Delete, Mode::Any, Action::UnlikeCursor)
+        .bind(KeyName::Char('e'), Mode::Any, Action::ExportLiked)
+        .bind(KeyName::Char('s'), Mode::Any, Action::OpenSettings)
 }
 
 pub trait Playback {
@@ -75,6 +104,17 @@ pub enum PlaybackEvent {
     Duration(i64),
 }
 
+pub fn write_atomically(path: &std::path::Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    let mut part = path.as_os_str().to_owned();
+    part.push(".partial");
+    let part = std::path::PathBuf::from(part);
+    std::fs::write(&part, text).map_err(|e| format!("cannot write {}: {e}", part.display()))?;
+    std::fs::rename(&part, path).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
 pub struct App<P: Playback> {
     pub store: Store,
     pub player: P,
@@ -86,6 +126,8 @@ pub struct App<P: Playback> {
     pub paused: bool,
     pub volume: u32,
     pub toasts: Vec<String>,
+    pub export_to: std::path::PathBuf,
+    pub last_export: Option<std::path::PathBuf>,
     loaded: Option<String>,
     keymap: KeyMap<Action>,
 }
@@ -103,6 +145,8 @@ impl<P: Playback> App<P> {
             paused: true,
             volume,
             toasts: Vec::new(),
+            export_to: std::env::temp_dir().join(EXPORT_FILE),
+            last_export: None,
             loaded: None,
             keymap: keymap(),
         };
@@ -240,6 +284,25 @@ impl<P: Playback> App<P> {
                 self.cursor = 0;
             }
             Action::ShowPlaying => self.view = View::Playing,
+            Action::OpenSettings => self.view = View::Settings,
+            Action::UnlikeCursor => {
+                if self.view == View::Liked
+                    && let Some(t) = self.liked.get(self.cursor).cloned()
+                {
+                    self.store.toggle_like(&t.video_id, now_ms)?;
+                    self.toasts.push(format!("Removed from Liked: {}", t.title));
+                    self.reload()?;
+                }
+            }
+            Action::ExportLiked => {
+                let text = self.store.liked_export()?;
+                let n = text.lines().count();
+                write_atomically(&self.export_to, &text)?;
+                let noun = if n == 1 { "track" } else { "tracks" };
+                self.toasts
+                    .push(format!("Exported {n} liked {noun} to {}", self.export_to.display()));
+                self.last_export = Some(self.export_to.clone());
+            }
         }
         Ok(())
     }
@@ -513,25 +576,70 @@ mod tests {
 
     #[test]
     fn every_action_has_a_key() {
-        let all = [
-            Action::PlayPause,
-            Action::Next,
-            Action::Previous,
-            Action::Like,
-            Action::CursorUp,
-            Action::CursorDown,
-            Action::PlayCursor,
-            Action::SeekBack,
-            Action::SeekForward,
-            Action::VolumeUp,
-            Action::VolumeDown,
-            Action::ShowQueue,
-            Action::ShowLiked,
-            Action::ShowPlaying,
-        ];
         let m = keymap();
-        for a in all {
+        let named = |a: Action| match a {
+            Action::PlayPause => 0,
+            Action::Next => 1,
+            Action::Previous => 2,
+            Action::Like => 3,
+            Action::CursorUp => 4,
+            Action::CursorDown => 5,
+            Action::PlayCursor => 6,
+            Action::SeekBack => 7,
+            Action::SeekForward => 8,
+            Action::VolumeUp => 9,
+            Action::VolumeDown => 10,
+            Action::ShowQueue => 11,
+            Action::ShowLiked => 12,
+            Action::ShowPlaying => 13,
+            Action::UnlikeCursor => 14,
+            Action::ExportLiked => 15,
+            Action::OpenSettings => 16,
+        };
+        let mut seen: Vec<usize> = ALL_ACTIONS.iter().map(|a| named(*a)).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen, (0..ALL_ACTIONS.len()).collect::<Vec<_>>());
+        for a in ALL_ACTIONS {
             assert!(!m.triggers_for(Mode::Any, |x| *x == a).is_empty(), "{a:?}");
         }
+    }
+
+    #[test]
+    fn u_in_the_liked_view_unlikes_the_row_under_the_cursor_and_nowhere_else() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.store.toggle_like("v2", 10).unwrap();
+        a.store.toggle_like("v3", 20).unwrap();
+        a.reload().unwrap();
+        a.key(KeyName::Char('u'), false, 30).unwrap();
+        assert_eq!(a.liked.len(), 2);
+        a.key(KeyName::Char('k'), false, 30).unwrap();
+        a.key(KeyName::Down, false, 30).unwrap();
+        a.key(KeyName::Char('u'), false, 30).unwrap();
+        let ids: Vec<_> = a.liked.iter().map(|t| t.video_id.as_str()).collect();
+        assert_eq!(ids, ["v3"]);
+        assert!(a.store.track("v2").unwrap().unwrap().is_unheard());
+        assert_eq!(a.cursor, 0);
+        a.key(KeyName::Delete, false, 31).unwrap();
+        assert!(a.liked.is_empty());
+    }
+
+    #[test]
+    fn e_exports_the_liked_list_as_watch_urls_newest_first() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.export_to = d.path().join("out").join("liked.txt");
+        a.store.toggle_like("v1", 10).unwrap();
+        a.store.toggle_like("v3", 20).unwrap();
+        a.key(KeyName::Char('e'), false, 30).unwrap();
+        let text = std::fs::read_to_string(&a.export_to).unwrap();
+        assert_eq!(
+            text,
+            "https://www.youtube.com/watch?v=v3\nhttps://www.youtube.com/watch?v=v1\n"
+        );
+        assert_eq!(a.last_export.as_deref(), Some(a.export_to.as_path()));
+        assert!(a.toasts.last().unwrap().starts_with("Exported 2 liked tracks"));
+        assert!(!d.path().join("out").join("liked.txt.partial").exists());
     }
 }

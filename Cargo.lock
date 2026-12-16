@@ -3631,6 +3631,7 @@ dependencies = [
 name = "tunebench-ui"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "glass_bench",
  "tempfile",
  "tunebench-core",
