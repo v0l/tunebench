@@ -1,0 +1,17 @@
+[package]
+name = "tunebench-ui"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glass_bench = { workspace = true, features = ["bundled-fonts"] }
+
+[dev-dependencies]
+tunebench-core = { path = "../tunebench-core" }
+glass_bench = { workspace = true, features = ["bundled-fonts", "kit"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
