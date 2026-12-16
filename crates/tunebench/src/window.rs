@@ -80,6 +80,9 @@ fn key_by_name(k: &str) -> Option<KeyName> {
 type Texture = Option<(glass_bench::TextureId, (u32, u32))>;
 type Decoded = Option<(u32, u32, Vec<u8>)>;
 
+type RefreshDone = Receiver<Result<net::RefreshRun, String>>;
+type Refresher = Box<dyn FnMut(&Path) -> RefreshDone>;
+
 struct Thumbs {
     cache: HashMap<String, Texture>,
     fetching: HashMap<String, Receiver<Decoded>>,
@@ -147,7 +150,7 @@ pub struct Ui {
     refresh: Option<Receiver<Result<net::RefreshRun, String>>>,
     next_refresh: Option<Instant>,
     next_refresh_waited: Option<Duration>,
-    refresher: Box<dyn FnMut(&Path) -> Receiver<Result<net::RefreshRun, String>>>,
+    refresher: Refresher,
     script: Vec<Step>,
     shot_to: Option<PathBuf>,
     wait_until: Option<Instant>,
@@ -413,6 +416,9 @@ impl Ui {
     }
 
     fn no_channels(&mut self) {
+        if self.error.is_none() {
+            log::info!("{NO_CHANNELS_HINT}");
+        }
         self.error = Some(NO_CHANNELS_HINT.to_string());
         self.screen.say(NO_CHANNELS_HINT);
     }
@@ -468,7 +474,6 @@ impl Ui {
                 let feed = run.feed;
                 drop(rx);
                 self.schedule(feed);
-                return;
             }
             Err(e) => {
                 self.screen.say(&format!("Refresh failed: {e}"));
@@ -862,7 +867,7 @@ pub fn run(script: Vec<Step>) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn counted_refresher(runs: &std::sync::Arc<std::sync::atomic::AtomicUsize>) -> Box<dyn FnMut(&Path) -> Receiver<Result<net::RefreshRun, String>>> {
+    fn counted_refresher(runs: &std::sync::Arc<std::sync::atomic::AtomicUsize>) -> Refresher {
         let runs = runs.clone();
         Box::new(move |_| {
             runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

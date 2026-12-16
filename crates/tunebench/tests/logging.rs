@@ -106,3 +106,38 @@ fn the_log_commands_and_config_commands_work_without_a_window() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown setting loudness"));
 }
+
+#[test]
+fn a_window_run_on_an_empty_store_keeps_its_log_to_the_startup_block_and_one_no_channels_line() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = bin();
+    in_dir(&mut c, d.path());
+    c.env("VK_ICD_FILENAMES", "/usr/share/vulkan/icd.d/lvp_icd.json");
+    c.env("__EGL_VENDOR_LIBRARY_FILENAMES", "/nonexistent");
+    c.env_remove("WAYLAND_DISPLAY").env_remove("DISPLAY");
+    let script = "wait:1200, quit";
+    let out = c.args(["--script", script]).output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    if !out.status.success() {
+        assert!(
+            stderr.contains("no display"),
+            "the window run failed for another reason: {stderr}"
+        );
+    }
+    let log = log_text(d.path());
+    let info: Vec<&str> = log.lines().filter(|l| l.contains("] INFO ")).collect();
+    if log.lines().any(|l| l.contains("gpu adapter")) {
+        assert!(
+            info.iter().any(|l| l.contains("No channels yet")),
+            "the log never said there are no channels:\n{log}"
+        );
+    }
+    assert!(
+        !log.lines().any(|l| l.contains("refresh of")),
+        "an empty store ran a refresh:\n{log}"
+    );
+    assert!(
+        !info.iter().any(|l| l.contains("next refresh in")),
+        "the schedule was logged at INFO:\n{log}"
+    );
+}

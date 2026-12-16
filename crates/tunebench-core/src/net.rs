@@ -57,17 +57,17 @@ pub fn refresh_channel(store: &Store, agent: &ureq::Agent, channel_id: &str) -> 
     let fetched = fetch_feed(agent, channel_id);
     let took = started.elapsed();
     let _ = store.record_timing(Kind::Feed, crate::now_ms(), took, fetched.is_ok());
-    let result = match fetched {
+    match fetched {
         Ok(feed) => {
             let max_age = feed.max_age;
-            let r = store
+            let result = store
                 .apply_feed(channel_id, &feed, crate::now_ms())
                 .map(|r| (r.new, r.known));
             ChannelRefresh {
                 channel_id: channel_id.to_string(),
                 took,
                 max_age,
-                result: r,
+                result,
             }
         }
         Err(e) => {
@@ -79,8 +79,7 @@ pub fn refresh_channel(store: &Store, agent: &ureq::Agent, channel_id: &str) -> 
                 result: Err(e),
             }
         }
-    };
-    result
+    }
 }
 
 pub fn refresh_enabled(store: &Store) -> Result<RefreshRun, String> {
