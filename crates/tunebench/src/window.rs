@@ -418,9 +418,9 @@ impl Ui {
     fn no_channels(&mut self) {
         if self.error.is_none() {
             log::info!("{NO_CHANNELS_HINT}");
+            self.screen.say(NO_CHANNELS_HINT);
         }
         self.error = Some(NO_CHANNELS_HINT.to_string());
-        self.screen.say(NO_CHANNELS_HINT);
     }
 
     fn schedule(&mut self, feed: Option<Duration>) {
