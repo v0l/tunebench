@@ -213,6 +213,24 @@ fn a_touch_drag_scrolls_and_a_fling_carries_further_then_stops() {
 }
 
 #[test]
+fn mid_scroll_stills() {
+    let Ok(dir) = std::env::var("TB_STILLS") else { return };
+    for (w, h) in [(1280.0, 800.0), (390.0, 844.0)] {
+        let (mut r, skin, mut screen, m) = queue_screen(300);
+        let (_, hits) = screen.paint(&mut r, &skin, &m, w, h);
+        screen.pointer(PointerEvent::Move(centre(&hits)));
+        screen.pointer(PointerEvent::Wheel { dx: 0.0, dy: -9.0, lines: true });
+        for _ in 0..20 {
+            screen.step(1.0 / 60.0);
+        }
+        let (p, _) = screen.paint(&mut r, &skin, &m, w, h);
+        r.render(&p).unwrap();
+        let (pw, ph, rgba) = r.read_rgba().unwrap();
+        glass_bench::render::image_out::write_png(&std::path::Path::new(&dir).join(format!("scroll_{w}x{h}.png")), pw, ph, &rgba).unwrap();
+    }
+}
+
+#[test]
 fn the_last_row_reaches_the_anchor_line_and_a_long_queue_builds_only_visible_rows_inside_the_frame_budget() {
     let rows = 5000;
     let (mut r, skin, mut screen, m) = queue_screen(rows);

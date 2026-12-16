@@ -16,3 +16,4 @@ glass_bench = { workspace = true, features = ["bundled-fonts"] }
 
 [dev-dependencies]
 tempfile = "3"
+glass_bench = { workspace = true, features = ["bundled-fonts", "kit"] }
