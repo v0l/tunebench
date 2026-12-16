@@ -591,7 +591,7 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, area: Rect, narrow: bool, hits: &m
         }
         let when = waited(item.published_ms, m.now_ms);
         if narrow {
-            meta = format!("{meta}, {when}");
+            meta = format!("{when}, {meta}");
         }
         let meta_w = if narrow { cell.w } else { cell.w * 0.65 };
         p.text(cell.x, y + line_h(s, t.hint), &meta, TextStyle::new(t.hint, t.regular, colour(0.6)).width(meta_w).lines(1));

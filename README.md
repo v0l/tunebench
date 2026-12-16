@@ -43,6 +43,10 @@ The file part is [flexi_logger](https://crates.io/crates/flexi_logger) behind th
 | log4rs 1.4 | MIT or Apache 2.0 | 2025-09 | `log` facade and size rotation, configured through a builder tree, no runtime spec parse, last release over a year old | anyhow, arc-swap, derive_more, fnv, thiserror and more |
 | tracing-appender 0.2 | MIT | 2026-12 | rotates by time only (minutely to daily), not by size, and needs `tracing-subscriber` with the app moved off `log` | crossbeam-channel, time, tracing-subscriber |
 
+## Upload age
+
+Every upload age goes through `waited` in `crates/tunebench-ui/src/screen.rs`. Under one calendar year it reads `this hour`, `N h ago` or `N days ago`. Older than one calendar year (compared with chrono's month arithmetic, so leap days count right) it shows the full date, `12 Mar 2024`, because `Mar 2024` alone does not say which day it was published. On the phone the date leads the second line so a long channel name is cut before it. chrono (MIT or Apache 2.0) was already in the workspace.
+
 ## Licence
 
 MIT
