@@ -328,7 +328,7 @@ impl Ui {
     fn settings_requests(&mut self) {
         let Some(view) = self.settings.as_mut() else { return };
         let requests = view.take_requests();
-        if requests.is_empty() {
+        if requests.is_empty() && view.theme_changed().is_none() {
             return;
         }
         for r in requests {
@@ -1007,6 +1007,10 @@ mod tests {
         let chosen = ui.skin.theme.name == "neon";
         assert!(chosen, "tapping the row then the neon option applies it");
         assert_eq!(ui.screen.skin().theme.name, "neon", "the screen carries the theme it draws with");
+        for _ in 0..4 {
+            ui.settings.as_mut().unwrap().frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
+        }
+        assert_eq!(ui.skin.theme.name, "neon", "the pick is kept while settings stay open");
         assert_eq!(
             tunebench_core::config::get(&ui.app.store, Key::Theme).unwrap(),
             "neon"

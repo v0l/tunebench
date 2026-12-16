@@ -218,6 +218,9 @@ pub fn facts_from(store: &Store, query: &str, cutoff_days: u32, now_ms: i64) -> 
 mod tests {
     use super::*;
     use glass_bench::core::settings::RowKind;
+    use glass_bench::core::input::{Button, Event, Point};
+    use glass_bench::{Gpu, Renderer};
+    use crate::settings_view::SettingsView;
 
     fn ch(id: &str, title: &str, handle: Option<&str>, on: bool) -> Channel {
         Channel {
@@ -292,6 +295,32 @@ mod tests {
         }
         let cat = m.categories().iter().find(|c| c.id == APPEARANCE).unwrap();
         assert_eq!(cat.summary.as_deref(), Some("flat"));
+    }
+
+    #[test]
+    fn the_theme_picker_lists_all_presets_without_truncation() {
+        for (w, h) in [(1920.0, 1080.0), (784.0, 620.0)] {
+        let mut r = Renderer::new(std::sync::Arc::new(Gpu::headless().unwrap())).unwrap();
+        let mut v = SettingsView::with_look(facts(), w, h, crate::theme::look_for("flat"));
+        v.open(APPEARANCE);
+        for _ in 0..4 {
+            v.frame(&mut r, w, h, 1.0 / 60.0);
+        }
+        let row = v.rect_of(glass_bench::widgets::settings::row_id(&format!("{APPEARANCE}/{THEME}")));
+        let mut tap = |v: &mut SettingsView, x: f32, y: f32| {
+            v.push(Event::PointerMoved(Point { x, y }));
+            v.push(Event::PointerButton { button: Button::Left, down: true });
+            v.push(Event::PointerButton { button: Button::Left, down: false });
+            for _ in 0..4 {
+                v.frame(&mut r, w, h, 1.0 / 60.0);
+            }
+        };
+        tap(&mut v, row.x + row.w * 0.5, row.y + row.h * 0.5);
+        for (i, name) in crate::theme::PRESETS.iter().enumerate() {
+            let opt = v.rect_of(glass_bench::widgets::settings::option_id(i));
+            assert!(opt.w > 0.0 && opt.x + opt.w <= w, "option {name} fits at {w}x{h}, got {opt:?}");
+        }
+        }
     }
 
     #[test]
