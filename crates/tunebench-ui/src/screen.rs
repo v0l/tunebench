@@ -326,10 +326,12 @@ fn art(p: &mut Painter, s: &Skin, row: &Row, rect: Rect, radius: f32) {
     }
 }
 
+pub const NO_CHANNELS_HINT: &str = "No channels yet: import your subscriptions";
+
+pub const EMPTY_HINT: &str = "Import your subscriptions with tunebench import <file>, then they refresh here.";
+
 fn empty(p: &mut Painter, s: &Skin, m: &Model, area: Rect) {
-    let hint = m.status.clone().unwrap_or_else(|| {
-        "Import your subscriptions with tunebench import <file>, then they refresh here.".into()
-    });
+    let hint = m.status.clone().unwrap_or_else(|| EMPTY_HINT.to_string());
     message_in(p, s, area, "Nothing unheard", &hint, true);
 }
 

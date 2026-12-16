@@ -14,7 +14,7 @@ use tunebench_core::store::Store;
 use tunebench_core::timing::Kind;
 use tunebench_core::{import, now_ms};
 use tunebench_ui::app::{Action, App, Playback, View};
-use tunebench_ui::screen::{Hit, Hits, Model, Now, Row, Screen};
+use tunebench_ui::screen::{Hit, Hits, Model, NO_CHANNELS_HINT, Now, Row, Screen};
 use tunebench_ui::settings::{DAY_MS, Facts, Request, cutoff_ms, facts_from};
 use tunebench_ui::settings_view::{Closed, SettingsView};
 use winit::application::ApplicationHandler;
@@ -144,8 +144,10 @@ pub struct Ui {
     thumbs: Thumbs,
     last: Instant,
     last_save: Instant,
-    refresh: Option<Receiver<Result<usize, String>>>,
-    next_refresh: Instant,
+    refresh: Option<Receiver<Result<net::RefreshRun, String>>>,
+    next_refresh: Option<Instant>,
+    next_refresh_waited: Option<Duration>,
+    refresher: Box<dyn FnMut(&Path) -> Receiver<Result<net::RefreshRun, String>>>,
     script: Vec<Step>,
     shot_to: Option<PathBuf>,
     wait_until: Option<Instant>,
@@ -203,7 +205,17 @@ impl Ui {
             last: Instant::now(),
             last_save: Instant::now(),
             refresh: None,
-            next_refresh: Instant::now(),
+            next_refresh: Some(Instant::now()),
+            next_refresh_waited: None,
+            refresher: Box::new(|path| {
+                let (tx, rx) = channel();
+                let path = path.to_path_buf();
+                std::thread::spawn(move || {
+                    let out = Store::open(&path).and_then(|s| net::refresh_enabled(&s));
+                    let _ = tx.send(out);
+                });
+                rx
+            }),
             script,
             shot_to: None,
             wait_until: None,
@@ -213,6 +225,15 @@ impl Ui {
             outputs: Vec::new(),
             start_error: None,
         })
+    }
+
+    fn enabled_channels(&self) -> Option<usize> {
+        self.app
+            .store
+            .enabled_channels()
+            .ok()
+            .map(|c| c.len())
+            .filter(|n| *n > 0)
     }
 
     fn default_cutoff_days(&self) -> u32 {
@@ -252,11 +273,13 @@ impl Ui {
         }
         f.next_refresh = if self.refresh.is_some() {
             "running now".into()
+        } else if self.enabled_channels().is_none() {
+            NO_CHANNELS_HINT.to_string()
         } else {
-            format!(
-                "in {}",
-                fmt_dur(Some(self.next_refresh.saturating_duration_since(Instant::now())))
-            )
+            match self.next_refresh {
+                Some(at) => format!("in {}", fmt_dur(Some(at.saturating_duration_since(Instant::now())))),
+                None => "when the channel set changes".into(),
+            }
         };
         f.outputs = std::iter::once("System default".to_string())
             .chain(self.outputs.iter().map(|o| o.name.clone()))
@@ -316,6 +339,7 @@ impl Ui {
             Request::SetChannel { id, on } => {
                 store.set_channel_enabled(&id, on)?;
                 self.app.reload()?;
+                self.after_channels_changed();
             }
             Request::Import => {
                 let file = self.subscriptions_file();
@@ -328,12 +352,12 @@ impl Ui {
                     channels.len(),
                     rep.added
                 ));
-                self.next_refresh = Instant::now();
+                self.after_channels_changed();
             }
             Request::Refresh => {
                 if self.refresh.is_none() {
-                    self.start_refresh();
                     self.screen.say("Refreshing");
+                    self.start_refresh();
                 }
             }
             Request::CutoffDays(d) => self.cutoff_days = d,
@@ -363,50 +387,95 @@ impl Ui {
         Ok(())
     }
 
+    fn after_channels_changed(&mut self) {
+        if self.refresh.is_some() {
+            return;
+        }
+        match self.enabled_channels() {
+            Some(_) => {
+                self.error = None;
+                self.next_refresh = Some(Instant::now());
+            }
+            None => self.next_refresh = None,
+        }
+    }
+
     fn start_refresh(&mut self) {
+        let Some(channels) = self.enabled_channels() else {
+            self.next_refresh = None;
+            self.no_channels();
+            return;
+        };
+        log::debug!("refresh started for {channels} channels");
         let path = self.app.store.path().to_path_buf();
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let out = Store::open(&path).and_then(|s| net::refresh_enabled(&s)).map(|r| {
-                r.iter()
-                    .filter_map(|c| c.result.as_ref().ok())
-                    .map(|(new, _)| new)
-                    .sum()
-            });
-            let _ = tx.send(out);
-        });
+        let rx = (self.refresher)(&path);
         self.refresh = Some(rx);
     }
 
+    fn no_channels(&mut self) {
+        self.error = Some(NO_CHANNELS_HINT.to_string());
+        self.screen.say(NO_CHANNELS_HINT);
+    }
+
+    fn schedule(&mut self, feed: Option<Duration>) {
+        match net::wait(&self.app.store, feed) {
+            Ok(wait) => {
+                let waited = wait.waited();
+                if self.next_refresh_waited != Some(waited) {
+                    log::debug!("next refresh in {}", fmt_dur(Some(waited)));
+                    self.next_refresh_waited = Some(waited);
+                }
+                self.next_refresh = Some(Instant::now() + waited);
+            }
+            Err(e) => {
+                log::warn!("cannot read the next refresh wait: {e}");
+                self.next_refresh = None;
+            }
+        }
+    }
+
+    fn due(&self) -> bool {
+        self.enabled_channels().is_some()
+            && self.next_refresh.is_some_and(|at| Instant::now() >= at)
+    }
+
+    fn check_channels(&mut self) {
+        if self.enabled_channels().is_none() {
+            self.no_channels();
+        } else if self.next_refresh.is_none() {
+            self.after_channels_changed();
+        }
+    }
+
     fn poll_refresh(&mut self) {
-        let Some(rx) = self.refresh.as_ref() else {
-            if Instant::now() >= self.next_refresh {
+        let Some(rx) = self.refresh.take() else {
+            self.check_channels();
+            if self.due() {
                 self.start_refresh();
             }
             return;
         };
-        let Ok(result) = rx.try_recv() else { return };
-        self.refresh = None;
+        let Ok(result) = rx.try_recv() else {
+            self.refresh = Some(rx);
+            return;
+        };
         match result {
-            Ok(new) => {
-                if new > 0 {
-                    self.screen.say(&format!("{new} new uploads"));
+            Ok(run) => {
+                if run.new > 0 {
+                    self.screen.say(&format!("{} new uploads", run.new));
                 }
                 let _ = self.app.reload();
+                let feed = run.feed;
+                drop(rx);
+                self.schedule(feed);
+                return;
             }
-            Err(e) => self.screen.say(&format!("Refresh failed: {e}")),
+            Err(e) => {
+                self.screen.say(&format!("Refresh failed: {e}"));
+                drop(rx);
+                self.schedule(None);
+            }
         }
-        let plan = net::next_refresh(&self.app.store).ok();
-        let wait = plan.and_then(|p| p.interval).or_else(|| {
-            self.app
-                .store
-                .last_refresh()
-                .ok()
-                .flatten()
-                .map(|(_, took)| Duration::from_millis(took.max(0) as u64))
-        });
-        self.next_refresh = Instant::now() + wait.unwrap_or_default();
-        log::info!("next refresh in {}", fmt_dur(wait));
     }
 
     fn act(&mut self, result: Result<(), String>) {
@@ -792,6 +861,149 @@ pub fn run(script: Vec<Step>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn counted_refresher(runs: &std::sync::Arc<std::sync::atomic::AtomicUsize>) -> Box<dyn FnMut(&Path) -> Receiver<Result<net::RefreshRun, String>>> {
+        let runs = runs.clone();
+        Box::new(move |_| {
+            runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let (tx, rx) = channel();
+            let _ = tx.send(Ok(net::RefreshRun {
+                channels: 1,
+                new: 0,
+                failed: 0,
+                feed: None,
+            }));
+            rx
+        })
+    }
+
+    fn ui(dir: &std::path::Path) -> Ui {
+        let store = Store::open(&dir.join("tunebench.db")).unwrap();
+        let playback = LuminaPlayback::new(Timings {
+            resolve: store.deadline(Kind::Resolve).unwrap(),
+            first_sound: store.deadline(Kind::FirstSound).unwrap(),
+        });
+        let app = App::new(store, playback, 80).unwrap();
+        let skin = Skin::new(Theme::cinema());
+        let screen = Screen::new(&skin);
+        let thumbs_dir = dir.join("thumbs");
+        Ui {
+            screen,
+            app,
+            skin,
+            live: None,
+            hits: Hits::default(),
+            visible: 0..0,
+            cursor: (0.0, 0.0),
+            thumbs: Thumbs {
+                cache: HashMap::new(),
+                fetching: HashMap::new(),
+                dir: thumbs_dir,
+            },
+            last: Instant::now(),
+            last_save: Instant::now(),
+            refresh: None,
+            next_refresh: Some(Instant::now()),
+            next_refresh_waited: None,
+            refresher: Box::new(|_| unreachable!("a test never refreshes for real")),
+            script: Vec::new(),
+            shot_to: None,
+            wait_until: None,
+            error: None,
+            settings: None,
+            cutoff_days: 0,
+            outputs: Vec::new(),
+            start_error: None,
+        }
+    }
+
+    const SUBS: &str = r#"[{"id":"UCaaaaaaaaaaaaaaaaaaaaaa","title":"Made Up Beats"}]"#;
+
+    fn import_them(ui: &mut Ui) {
+        ui.handle(Request::Import).unwrap();
+    }
+
+    #[test]
+    fn an_empty_store_never_starts_a_refresh_over_a_thousand_frames() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ui = ui(d.path());
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        ui.refresher = counted_refresher(&runs);
+        for _ in 0..1000 {
+            ui.poll_refresh();
+        }
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(ui.refresh.is_none());
+        assert_eq!(ui.error.as_deref(), Some(NO_CHANNELS_HINT));
+    }
+
+    #[test]
+    fn importing_channels_starts_exactly_one_refresh() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ui = ui(d.path());
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        ui.refresher = counted_refresher(&runs);
+        std::fs::write(d.path().join("subscriptions.json"), SUBS).unwrap();
+        import_them(&mut ui);
+        for _ in 0..200 {
+            ui.poll_refresh();
+        }
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(ui.next_refresh.is_some());
+    }
+
+    #[test]
+    fn switching_every_channel_off_stops_the_refresh_loop() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ui = ui(d.path());
+        std::fs::write(d.path().join("subscriptions.json"), SUBS).unwrap();
+        import_them(&mut ui);
+        ui.handle(Request::SetChannel {
+            id: "UCaaaaaaaaaaaaaaaaaaaaaa".into(),
+            on: false,
+        })
+        .unwrap();
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        ui.refresher = counted_refresher(&runs);
+        for _ in 0..200 {
+            ui.poll_refresh();
+        }
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(ui.error.as_deref(), Some(NO_CHANNELS_HINT));
+    }
+
+    #[test]
+    fn a_store_with_no_upload_rate_waits_the_configured_interval_and_not_the_last_run() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ui = ui(d.path());
+        ui.app
+            .store
+            .record_refresh(now_ms(), 2, 0)
+            .unwrap();
+        ui.app.store.set_setting("refresh_interval_minutes", "30").unwrap();
+        let started = Instant::now();
+        ui.schedule(None);
+        let waited = ui
+            .next_refresh
+            .unwrap()
+            .saturating_duration_since(started);
+        assert!(
+            waited >= Duration::from_secs(30 * 60),
+            "{waited:?} is far too short for a 2 ms last run"
+        );
+    }
+
+    #[test]
+    fn the_wait_is_logged_only_when_it_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ui = ui(d.path());
+        let first = ui.next_refresh_waited;
+        ui.schedule(None);
+        let after_first = ui.next_refresh_waited;
+        ui.schedule(None);
+        assert_eq!(ui.next_refresh_waited, after_first);
+        assert_ne!(first, after_first);
+    }
 
     #[test]
     fn a_script_reads_keys_waits_shots_and_quit() {

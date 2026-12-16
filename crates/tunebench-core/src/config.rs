@@ -9,9 +9,17 @@ pub enum Key {
     ImportPath,
     LogLevel,
     LogKeepFiles,
+    RefreshIntervalMinutes,
 }
 
-pub const ALL: [Key; 5] = [Key::Volume, Key::AudioOutput, Key::ImportPath, Key::LogLevel, Key::LogKeepFiles];
+pub const ALL: [Key; 6] = [
+    Key::Volume,
+    Key::AudioOutput,
+    Key::ImportPath,
+    Key::LogLevel,
+    Key::LogKeepFiles,
+    Key::RefreshIntervalMinutes,
+];
 
 pub const SEED_FILE: &str = "tunebench.toml.seed";
 pub const SEEDED_KEY: &str = "seeded_from";
@@ -25,6 +33,7 @@ impl Key {
             Key::ImportPath => "import_path",
             Key::LogLevel => "log_level",
             Key::LogKeepFiles => "log_keep_files",
+            Key::RefreshIntervalMinutes => "refresh_interval_minutes",
         }
     }
 
@@ -35,14 +44,16 @@ impl Key {
             Key::ImportPath => "subscriptions file that Import in settings reads",
             Key::LogLevel => "log level: off, error, warn, info, debug or trace, or a module spec like info,lumina_video_core=debug",
             Key::LogKeepFiles => "rotated log files to keep; empty means derived from the measured log (see tunebench log stats)",
+            Key::RefreshIntervalMinutes => "minutes to wait between refreshes when no upload rate is measured yet; the feeds Cache-Control max-age wins when it says less, and the length of the last refresh keeps a slow refresh from overlapping",
         }
     }
 
-    pub fn default_value(self) -> &'static str {
+    pub fn default_value(self) -> String {
         match self {
-            Key::Volume => "100",
-            Key::AudioOutput | Key::ImportPath | Key::LogKeepFiles => "",
-            Key::LogLevel => "info",
+            Key::Volume => "100".to_string(),
+            Key::AudioOutput | Key::ImportPath | Key::LogKeepFiles => String::new(),
+            Key::LogLevel => "info".to_string(),
+            Key::RefreshIntervalMinutes => crate::refresh::DEFAULT_REFRESH_MINUTES.to_string(),
         }
     }
 
@@ -72,6 +83,16 @@ impl Key {
                 .map(|_| ())
                 .ok_or_else(|| format!("log_keep_files wants a whole number above 0, or empty for the measured value, got {value:?}")),
             Key::AudioOutput | Key::ImportPath => Ok(()),
+            Key::RefreshIntervalMinutes => value
+                .parse::<u32>()
+                .ok()
+                .filter(|m| *m > 0)
+                .map(|_| ())
+                .ok_or_else(|| {
+                    format!(
+                        "refresh_interval_minutes wants a whole number of minutes above 0, got {value:?}"
+                    )
+                }),
         }
     }
 }
@@ -183,7 +204,7 @@ mod tests {
         for k in ALL {
             assert_eq!(Key::parse(k.name()), Ok(k));
             assert!(!k.about().is_empty());
-            k.check(k.default_value()).unwrap();
+            k.check(&k.default_value()).unwrap();
         }
     }
 

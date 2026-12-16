@@ -4,6 +4,7 @@ use std::time::Instant;
 pub struct Span {
     what: String,
     started: Instant,
+    level: Option<log::Level>,
     done: bool,
 }
 
@@ -14,8 +15,18 @@ impl Span {
         Span {
             what,
             started: Instant::now(),
+            level: None,
             done: false,
         }
+    }
+
+    pub fn with_level(mut self, level: log::Level) -> Span {
+        self.level = Some(level);
+        self
+    }
+
+    fn done_level(&self) -> log::Level {
+        self.level.unwrap_or(log::Level::Info)
     }
 
     pub fn elapsed_ms(&self) -> u128 {
@@ -24,7 +35,8 @@ impl Span {
 
     pub fn ok(mut self, detail: &str) {
         self.done = true;
-        log::info!(
+        log::log!(
+            self.done_level(),
             "{}: done in {} ms{}{detail}",
             self.what,
             self.elapsed_ms(),
@@ -41,7 +53,12 @@ impl Span {
 impl Drop for Span {
     fn drop(&mut self) {
         if !self.done {
-            log::info!("{}: abandoned after {} ms", self.what, self.elapsed_ms());
+            log::log!(
+                self.done_level(),
+                "{}: abandoned after {} ms",
+                self.what,
+                self.elapsed_ms()
+            );
         }
     }
 }

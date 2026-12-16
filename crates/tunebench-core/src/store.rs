@@ -300,6 +300,15 @@ impl Store {
         rows.collect::<rusqlite::Result<_>>().map_err(err)
     }
 
+    pub fn enabled_channels(&self) -> Result<Vec<String>> {
+        Ok(self
+            .channels()?
+            .into_iter()
+            .filter(|c| c.enabled)
+            .map(|c| c.id)
+            .collect())
+    }
+
     pub fn set_channel_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         self.write(|tx| {
             tx.execute(

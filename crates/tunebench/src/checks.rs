@@ -136,17 +136,17 @@ pub fn import_file(file: &std::path::Path) -> Result<(), String> {
 pub fn refresh() -> Result<(), String> {
     let store = Store::open_default()?;
     let started = Instant::now();
-    let runs = net::refresh_enabled(&store)?;
-    let new: usize = runs.iter().filter_map(|r| r.result.as_ref().ok()).map(|(n, _)| n).sum();
-    let failed = runs.iter().filter(|r| r.result.is_err()).count();
+    let run = net::refresh_enabled(&store)?;
     println!(
-        "refreshed {} channels in {} ms: {new} new tracks, {failed} failed, {} unheard",
-        runs.len(),
+        "refreshed {} channels in {} ms: {} new tracks, {} failed, {} unheard",
+        run.channels,
         started.elapsed().as_millis(),
+        run.new,
+        run.failed,
         store.report()?.unheard
     );
-    let plan = net::next_refresh(&store)?;
-    println!("next refresh in {}", fmt_dur(plan.interval));
+    let wait = net::wait(&store, run.feed)?;
+    println!("next refresh in {}", fmt_dur(Some(wait.waited())));
     Ok(())
 }
 

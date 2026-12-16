@@ -445,6 +445,7 @@ mod tests {
             &Feed {
                 channel_id: Some(A.into()),
                 title: None,
+                max_age: None,
                 entries,
             },
             0,

@@ -30,6 +30,7 @@ fn feed(channel: &str, entries: &[(&str, i64)]) -> Feed {
     Feed {
         channel_id: Some(channel.into()),
         title: None,
+        max_age: None,
         entries: entries.iter().map(|(id, d)| entry(channel, id, *d)).collect(),
     }
 }

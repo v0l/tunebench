@@ -3,7 +3,7 @@ use std::sync::Arc;
 use glass_bench::core::scale::MIN_TOUCH_DP;
 use glass_bench::{Gpu, Renderer, Skin, Theme};
 use tunebench_ui::app::{Action, View};
-use tunebench_ui::screen::{Model, Now, Row, Screen, scale_for};
+use tunebench_ui::screen::{Model, NO_CHANNELS_HINT, Now, Row, Screen, scale_for};
 
 pub const SIZES: [(f32, f32); 5] = [
     (1280.0, 800.0),
@@ -25,6 +25,10 @@ fn row(i: usize) -> Row {
 }
 
 fn model(view: View, rows: usize, now: bool) -> Model {
+    model_with(view, rows, now, None)
+}
+
+fn model_with(view: View, rows: usize, now: bool, status: Option<&str>) -> Model {
     Model {
         view,
         now: now.then(|| Now {
@@ -39,7 +43,7 @@ fn model(view: View, rows: usize, now: bool) -> Model {
         liked: rows * 3,
         paused: false,
         now_ms: rows as i64 * 86_400_000,
-        status: None,
+        status: status.map(str::to_string),
     }
 }
 
@@ -117,13 +121,19 @@ fn the_wide_layout_shows_the_queue_beside_now_playing_and_the_phone_layout_uses_
 }
 
 #[test]
-fn an_empty_store_and_an_empty_liked_list_still_lay_out() {
+fn an_empty_store_says_to_import_and_lays_out_at_every_size() {
     let mut r = renderer();
     let skin = Skin::new(Theme::cinema());
     for (w, h) in SIZES {
         for view in [View::Playing, View::Queue, View::Liked] {
             let mut screen = Screen::new(&skin);
-            let (_, hits) = screen.paint(&mut r, &skin, &model(view, 0, false), w, h);
+            let (_, hits) = screen.paint(
+                &mut r,
+                &skin,
+                &model_with(view, 0, false, Some(NO_CHANNELS_HINT)),
+                w,
+                h,
+            );
             assert!(hits.rows.is_empty());
             assert!(
                 hits.buttons.iter().all(|(_, a)| *a == Action::OpenSettings),

@@ -1,5 +1,16 @@
 use std::time::Duration;
 
+pub const DEFAULT_FEED_MAX_AGE_SECONDS: u64 = 900;
+
+pub fn feed_max_age() -> Duration {
+    Duration::from_secs(DEFAULT_FEED_MAX_AGE_SECONDS)
+}
+
+pub const SECONDS_PER_MINUTE: u64 = 60;
+
+pub const DEFAULT_REFRESH_MINUTES: u32 =
+    DEFAULT_FEED_MAX_AGE_SECONDS.div_ceil(SECONDS_PER_MINUTE) as u32;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefreshPlan {
     pub interval: Option<Duration>,
@@ -58,6 +69,41 @@ pub fn plan(windows: &[Vec<i64>], last_run_ms: Option<i64>) -> RefreshPlan {
     }
 }
 
+pub struct Wait {
+    pub interval: Option<Duration>,
+    pub feed_cache_control: Option<Duration>,
+    pub setting: Option<Duration>,
+    pub last_run: Option<Duration>,
+}
+
+impl Wait {
+    pub fn new(
+        interval: Option<Duration>,
+        feed_cache_control: Option<Duration>,
+        setting: Option<Duration>,
+        last_run: Option<Duration>,
+    ) -> Wait {
+        Wait {
+            interval,
+            feed_cache_control,
+            setting,
+            last_run,
+        }
+    }
+
+    pub fn waited(&self) -> Duration {
+        let wanted = self
+            .interval
+            .or(self.feed_cache_control)
+            .or(self.setting)
+            .unwrap_or_else(feed_max_age);
+        match self.last_run {
+            Some(r) => wanted.max(r),
+            None => wanted,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +150,33 @@ mod tests {
     fn no_data_means_no_interval_yet() {
         assert_eq!(plan(&[], None).interval, None);
         assert_eq!(plan(&[vec![5]], Some(9)).interval, None);
+    }
+
+    #[test]
+    fn no_interval_yet_waits_the_feed_cache_control_and_never_the_last_run() {
+        let w = Wait::new(None, Some(feed_max_age()), Some(ms(60_000)), Some(ms(2)));
+        assert_eq!(w.waited(), feed_max_age());
+    }
+
+    #[test]
+    fn the_setting_is_the_wait_when_the_feed_said_nothing() {
+        let w = Wait::new(None, None, Some(ms(60_000)), Some(ms(2)));
+        assert_eq!(w.waited(), ms(60_000));
+        let bare = Wait::new(None, None, None, Some(ms(2)));
+        assert_eq!(bare.waited(), feed_max_age());
+    }
+
+    #[test]
+    fn a_slow_run_delays_the_next_one_and_a_short_one_does_not() {
+        let short = Wait::new(Some(ms(60_000)), None, None, Some(ms(2_000)));
+        assert_eq!(short.waited(), ms(60_000));
+        let slow = Wait::new(Some(ms(60_000)), None, None, Some(ms(120_000)));
+        assert_eq!(slow.waited(), ms(120_000));
+    }
+
+    #[test]
+    fn the_measured_interval_wins_over_the_cache_control_and_the_setting() {
+        let w = Wait::new(Some(ms(3_600_000)), Some(feed_max_age()), Some(ms(60_000)), None);
+        assert_eq!(w.waited(), ms(3_600_000));
     }
 }

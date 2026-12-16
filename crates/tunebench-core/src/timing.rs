@@ -22,6 +22,9 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
     ("PAGE", "navigation stack id of a settings page, an enum value"),
     ("H", "milliseconds in an hour, a unit fact"),
     ("MINUTES_PER_HOUR", "a unit fact; the log file holds an hour at the largest measured minute"),
+    ("DEFAULT_FEED_MAX_AGE_SECONDS", "the Cache-Control max-age the YouTube feeds answered with on 16 Dec 2026 (max-age=900), the wait used when no upload rate is measured yet"),
+    ("SECONDS_PER_MINUTE", "a unit fact; the refresh interval setting is in minutes and the feed answer is in seconds"),
+    ("DEFAULT_REFRESH_MINUTES", "the refresh_interval_minutes default, derived from the feeds own max-age answer divided by a minute"),
     ("MINUTES_PER_DAY", "a unit fact; the kept log files hold a day of use at the measured rate"),
     ("BURST_WINDOW", "one minute, the unit the log burst is measured in; rotation is an hour of the worst minute"),
 ];

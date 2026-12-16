@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use chrono::DateTime;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +17,7 @@ pub struct FeedEntry {
 pub struct Feed {
     pub channel_id: Option<String>,
     pub title: Option<String>,
+    pub max_age: Option<Duration>,
     pub entries: Vec<FeedEntry>,
 }
 
@@ -47,7 +50,18 @@ fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
         .map(|t| t.trim().to_string())
 }
 
-pub fn parse_feed(xml: &str) -> Result<Feed, String> {
+pub fn parse_cache_control(value: &str) -> Option<Duration> {
+    value.split(',').find_map(|part| {
+        let mut d = part.trim().split('=');
+        if d.next()?.trim().eq_ignore_ascii_case("max-age") {
+            d.next()?.trim().parse::<u64>().ok().map(Duration::from_secs)
+        } else {
+            None
+        }
+    })
+}
+
+pub fn parse_feed(xml: &str, cache_control: Option<&str>) -> Result<Feed, String> {
     let doc = roxmltree::Document::parse(xml).map_err(|e| format!("feed is not XML: {e}"))?;
     let root = doc.root_element();
     if root.tag_name().name() != "feed" {
@@ -103,6 +117,7 @@ pub fn parse_feed(xml: &str) -> Result<Feed, String> {
     Ok(Feed {
         channel_id,
         title,
+        max_age: cache_control.and_then(parse_cache_control),
         entries,
     })
 }
@@ -153,7 +168,8 @@ mod tests {
 
     #[test]
     fn a_youtube_atom_feed_gives_entries_with_times_thumbnails_and_views() {
-        let f = parse_feed(SAMPLE).unwrap();
+        let f = parse_feed(SAMPLE, Some("max-age=900")).unwrap();
+        assert_eq!(f.max_age, Some(Duration::from_secs(900)));
         assert_eq!(f.channel_id.as_deref(), Some("UCaaaaaaaaaaaaaaaaaaaaaa"));
         assert_eq!(f.title.as_deref(), Some("Made Up Beats"));
         assert_eq!(f.entries.len(), 2);
@@ -177,8 +193,20 @@ mod tests {
 
     #[test]
     fn a_page_that_is_not_a_feed_is_an_error() {
-        assert!(parse_feed("<html><body>consent</body></html>").is_err());
-        assert!(parse_feed("not xml").is_err());
+        assert!(parse_feed("<html><body>consent</body></html>", None).is_err());
+        assert!(parse_feed("not xml", None).is_err());
+    }
+
+    #[test]
+    fn the_cache_control_header_gives_the_max_age_the_feed_asked_for() {
+        assert_eq!(parse_cache_control("max-age=900"), Some(Duration::from_secs(900)));
+        assert_eq!(
+            parse_cache_control("public, max-age=900, must-revalidate"),
+            Some(Duration::from_secs(900))
+        );
+        assert_eq!(parse_cache_control("no-cache, no-store"), None);
+        assert_eq!(parse_cache_control("max-age"), None);
+        assert_eq!(parse_cache_control("max-age=lots"), None);
     }
 
     #[test]
