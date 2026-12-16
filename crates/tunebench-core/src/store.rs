@@ -622,6 +622,35 @@ impl Store {
         })
     }
 
+    pub fn record_timing(
+        &self,
+        kind: crate::timing::Kind,
+        at_ms: i64,
+        took: std::time::Duration,
+        ok: bool,
+    ) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "INSERT INTO timings (kind, at_ms, took_ms, ok) VALUES (?1, ?2, ?3, ?4)",
+                params![kind.key(), at_ms, took.as_millis() as i64, ok],
+            )
+            .map(|_| ())
+        })
+    }
+
+    pub fn deadline(&self, kind: crate::timing::Kind) -> Result<crate::timing::Deadline> {
+        let (slowest, samples): (Option<i64>, i64) = self
+            .conn
+            .query_row(
+                "SELECT MAX(took_ms), COUNT(*) FROM timings WHERE kind = ?1 AND ok = 1",
+                [kind.key()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(err)?;
+        let slowest = slowest.map(|s| std::time::Duration::from_millis(s.max(0) as u64));
+        Ok(crate::timing::Deadline::from_slowest(slowest, samples as usize))
+    }
+
     pub fn report(&self) -> Result<DbReport> {
         let count = |sql: &str| -> Result<usize> {
             self.conn

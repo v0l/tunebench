@@ -22,10 +22,16 @@ fn ms(d: i64) -> Duration {
 }
 
 pub fn plan(windows: &[Vec<i64>], last_run_ms: Option<i64>) -> RefreshPlan {
+    let complete_since = windows
+        .iter()
+        .filter_map(|w| w.iter().min().copied())
+        .max()
+        .unwrap_or(i64::MIN);
     let mut all: Vec<i64> = windows.iter().flatten().copied().collect();
     all.sort_unstable();
     let gaps: Vec<i64> = all
         .windows(2)
+        .filter(|w| w[0] >= complete_since)
         .map(|w| w[1] - w[0])
         .filter(|g| *g > 0)
         .collect();
@@ -83,6 +89,15 @@ mod tests {
         let a: Vec<i64> = (0..15).map(|i| i * 10).collect();
         let p = plan(&[a], Some(5_000));
         assert_eq!(p.interval, Some(ms(5_000)));
+    }
+
+    #[test]
+    fn gaps_before_every_feed_is_complete_are_ignored() {
+        let sparse: Vec<i64> = (0..15).map(|i| i * 100 * 24 * H).collect();
+        let start = 1400 * 24 * H;
+        let busy: Vec<i64> = (0..15).map(|i| start + i * H).collect();
+        let p = plan(&[sparse, busy], None);
+        assert_eq!(p.merged_median_gap, Some(ms(H)));
     }
 
     #[test]

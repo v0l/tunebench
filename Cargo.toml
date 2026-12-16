@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/tunebench-core"]
+members = ["crates/tunebench-core", "crates/tunebench"]
 
 [workspace.package]
 edition = "2024"

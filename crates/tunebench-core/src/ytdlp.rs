@@ -1,0 +1,287 @@
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::timing::Deadline;
+
+pub const PROGRAM: &str = "yt-dlp";
+pub const PROGRAM_VAR: &str = "TUNEBENCH_YTDLP";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resolved {
+    pub video_id: String,
+    pub url: String,
+    pub duration: Option<Duration>,
+    pub uploader: Option<String>,
+    pub channel_id: Option<String>,
+    pub format_id: Option<String>,
+    pub container: Option<String>,
+    pub codec: Option<String>,
+    pub bitrate_kbps: Option<f64>,
+    pub sample_rate: Option<u32>,
+    pub channels: Option<u32>,
+    pub headers: Vec<(String, String)>,
+    pub expires_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResolveError {
+    Missing(String),
+    Unavailable(String),
+    Hung { after: Duration, deadline: String },
+    Bad(String),
+}
+
+impl ResolveError {
+    pub fn marks_unavailable(&self) -> bool {
+        matches!(self, ResolveError::Unavailable(_))
+    }
+}
+
+impl std::fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ResolveError::Missing(e) => write!(f, "cannot run {PROGRAM}: {e}"),
+            ResolveError::Unavailable(e) => write!(f, "{e}"),
+            ResolveError::Hung { after, deadline } => write!(
+                f,
+                "{PROGRAM} gave no answer in {} ms (deadline {deadline})",
+                after.as_millis()
+            ),
+            ResolveError::Bad(e) => write!(f, "{PROGRAM} output: {e}"),
+        }
+    }
+}
+
+pub fn program() -> String {
+    std::env::var(PROGRAM_VAR)
+        .ok()
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| PROGRAM.into())
+}
+
+pub fn args(video_id: &str) -> Vec<String> {
+    [
+        "--no-warnings",
+        "--no-playlist",
+        "--ignore-config",
+        "-f",
+        "bestaudio",
+        "--print",
+        "%(.{id,url,duration,uploader,channel_id,format_id,ext,acodec,abr,asr,audio_channels,http_headers})j",
+        "--",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .chain(std::iter::once(crate::feed::watch_url(video_id)))
+    .collect()
+}
+
+pub fn version() -> Result<String, ResolveError> {
+    let out = Command::new(program())
+        .arg("--version")
+        .output()
+        .map_err(|e| ResolveError::Missing(e.to_string()))?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+pub struct Run {
+    pub result: Result<Resolved, ResolveError>,
+    pub took: Duration,
+}
+
+pub fn resolve(video_id: &str, deadline: &Deadline) -> Run {
+    resolve_with(&program(), video_id, deadline)
+}
+
+pub fn resolve_with(program: &str, video_id: &str, deadline: &Deadline) -> Run {
+    let started = Instant::now();
+    let result = run(program, video_id, deadline, started);
+    Run {
+        result,
+        took: started.elapsed(),
+    }
+}
+
+fn run(
+    program: &str,
+    video_id: &str,
+    deadline: &Deadline,
+    started: Instant,
+) -> Result<Resolved, ResolveError> {
+    let mut child = Command::new(program)
+        .args(args(video_id))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| ResolveError::Missing(e.to_string()))?;
+    let mut stdout = child.stdout.take().ok_or(ResolveError::Bad("no stdout".into()))?;
+    let mut stderr = child.stderr.take().ok_or(ResolveError::Bad("no stderr".into()))?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let mut errs = String::new();
+        let _ = stdout.read_to_string(&mut out);
+        let _ = stderr.read_to_string(&mut errs);
+        let _ = tx.send((out, errs));
+    });
+    let got = match deadline.limit {
+        Some(limit) => rx.recv_timeout(limit).ok(),
+        None => rx.recv().ok(),
+    };
+    let Some((out, errs)) = got else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(ResolveError::Hung {
+            after: started.elapsed(),
+            deadline: deadline.describe(),
+        });
+    };
+    let status = child
+        .wait()
+        .map_err(|e| ResolveError::Bad(e.to_string()))?;
+    if !status.success() {
+        return Err(classify(&errs, status.code()));
+    }
+    parse(video_id, &out)
+}
+
+pub fn classify(stderr: &str, code: Option<i32>) -> ResolveError {
+    let line = stderr
+        .lines()
+        .rev()
+        .find(|l| l.starts_with("ERROR:"))
+        .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if line.starts_with("ERROR:") {
+        ResolveError::Unavailable(line.trim_start_matches("ERROR:").trim().to_string())
+    } else {
+        ResolveError::Bad(format!("exit {code:?}: {line}"))
+    }
+}
+
+fn query_param(url: &str, key: &str) -> Option<String> {
+    url.split_once('?')?
+        .1
+        .split('&')
+        .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
+        .map(str::to_string)
+}
+
+pub fn parse(video_id: &str, stdout: &str) -> Result<Resolved, ResolveError> {
+    let line = stdout
+        .lines()
+        .find(|l| l.trim_start().starts_with('{'))
+        .ok_or_else(|| ResolveError::Bad("no JSON line".into()))?;
+    let v: serde_json::Value =
+        serde_json::from_str(line).map_err(|e| ResolveError::Bad(e.to_string()))?;
+    let s = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .filter(|x| !x.is_empty() && *x != "none")
+            .map(str::to_string)
+    };
+    let n = |k: &str| v.get(k).and_then(|x| x.as_f64());
+    let url = s("url").ok_or_else(|| ResolveError::Bad("no stream url".into()))?;
+    if url.contains(".m3u8") && s("ext").as_deref() == Some("mp4") {
+        log::info!("{video_id}: stream is a manifest, handing it to the player as is");
+    }
+    let headers = v
+        .get("http_headers")
+        .and_then(|h| h.as_object())
+        .map(|h| {
+            h.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Resolved {
+        video_id: s("id").unwrap_or_else(|| video_id.to_string()),
+        expires_ms: query_param(&url, "expire")
+            .and_then(|e| e.parse::<i64>().ok())
+            .map(|e| e * 1000),
+        url,
+        duration: n("duration")
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .map(Duration::from_secs_f64),
+        uploader: s("uploader"),
+        channel_id: s("channel_id"),
+        format_id: s("format_id"),
+        container: s("ext"),
+        codec: s("acodec"),
+        bitrate_kbps: n("abr"),
+        sample_rate: n("asr").map(|r| r as u32),
+        channels: n("audio_channels").map(|c| c as u32),
+        headers,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OUT: &str = r#"{"id": "vid00000001", "url": "https://example.invalid/videoplayback?expire=1797439163&itag=251&source=youtube", "duration": 296, "uploader": "Made Up Beats", "channel_id": "UCaaaaaaaaaaaaaaaaaaaaaa", "format_id": "251", "ext": "webm", "acodec": "opus", "abr": 129.4, "asr": 48000, "audio_channels": 2, "http_headers": {"User-Agent": "UA", "Accept": "*/*"}}"#;
+
+    #[test]
+    fn the_print_line_gives_the_stream_and_its_format() {
+        let r = parse("vid00000001", OUT).unwrap();
+        assert_eq!(r.video_id, "vid00000001");
+        assert_eq!(r.duration, Some(Duration::from_secs(296)));
+        assert_eq!(r.codec.as_deref(), Some("opus"));
+        assert_eq!(r.container.as_deref(), Some("webm"));
+        assert_eq!(r.sample_rate, Some(48000));
+        assert_eq!(r.channels, Some(2));
+        assert_eq!(r.expires_ms, Some(1_797_439_163_000));
+        assert!(r.headers.contains(&("User-Agent".into(), "UA".into())));
+    }
+
+    #[test]
+    fn a_yt_dlp_error_line_means_the_video_is_unavailable() {
+        let e = classify(
+            "[youtube] x: Downloading webpage\nERROR: [youtube] x: This video is unavailable\n",
+            Some(1),
+        );
+        assert!(e.marks_unavailable(), "{e:?}");
+        assert!(e.to_string().contains("This video is unavailable"));
+        assert!(!classify("Traceback: boom", Some(2)).marks_unavailable());
+    }
+
+    #[test]
+    fn output_without_json_or_url_is_not_a_stream() {
+        assert!(parse("x", "").is_err());
+        assert!(parse("x", r#"{"id":"x"}"#).is_err());
+    }
+
+    #[test]
+    fn the_video_id_is_passed_after_a_double_dash() {
+        let a = args("-abcdefghij");
+        let dd = a.iter().position(|x| x == "--").unwrap();
+        assert_eq!(a[dd + 1], "https://www.youtube.com/watch?v=-abcdefghij");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_hangs_past_its_measured_deadline_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("fake-yt-dlp");
+        std::fs::write(&fake, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let deadline = Deadline::from_history(&[Duration::from_millis(50)]);
+        let started = Instant::now();
+        let r = resolve_with(&fake.to_string_lossy(), "x", &deadline);
+        assert!(matches!(r.result, Err(ResolveError::Hung { .. })), "{:?}", r.result);
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_missing_program_is_not_an_unavailable_video() {
+        let r = resolve_with("/nonexistent/yt-dlp", "x", &Deadline::from_history(&[]));
+        let e = r.result.unwrap_err();
+        assert!(matches!(e, ResolveError::Missing(_)), "{e:?}");
+        assert!(!e.marks_unavailable());
+    }
+}

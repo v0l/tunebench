@@ -36,6 +36,13 @@ CREATE TABLE player (
 );
 INSERT INTO player (id, video_id, position_ms) VALUES (1, NULL, 0);
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE timings (
+    kind TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    took_ms INTEGER NOT NULL,
+    ok INTEGER NOT NULL
+);
+CREATE INDEX timings_kind ON timings (kind, at_ms);
 CREATE TABLE refresh_runs (
     started_ms INTEGER NOT NULL,
     took_ms INTEGER NOT NULL,
