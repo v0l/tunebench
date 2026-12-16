@@ -9,9 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+tunebench-core = { path = "../tunebench-core" }
 glass_bench = { workspace = true, features = ["bundled-fonts"] }
 
 [dev-dependencies]
-tunebench-core = { path = "../tunebench-core" }
-glass_bench = { workspace = true, features = ["bundled-fonts", "kit"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tempfile = "3"

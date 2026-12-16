@@ -1,0 +1,488 @@
+use glass_bench::core::scale::{COMPACT_WIDTH_DP, MIN_TOUCH_DP};
+use glass_bench::render::Renderer;
+use glass_bench::ui::{
+    ChipState, ColumnWidth, CoverLayer, Glow, Hint, Icon, ListMetrics, ListView, SeekSpec,
+    Segment, SegmentedConfig, SegmentedState, ThemedText, ToastConfig, ToastStack, chip,
+    chip_ink, cover_image, cover_layers, dimmed_backdrop, fade_to_ink, glass, glowing_backdrop,
+    hint_bar, hint_bar_layout, icon, layout_segments, layout_toasts, list_view, measure_segments,
+    measure_toasts, message_in, seek_bar, seek_times, segmented_control, themed_text, toast_stack,
+};
+use glass_bench::{Color, Painter, Rect, Scale, Skin, TextAlign, TextStyle, TextureId};
+
+use crate::app::{Action, View};
+
+pub const PHONE_CANVAS_DP: f32 = 600.0;
+pub const DESIGN_H_DP: f32 = 1080.0;
+pub const DESIGN_MIN_W_DP: f32 = 1500.0;
+
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub title: String,
+    pub channel: String,
+    pub published_ms: i64,
+    pub thumb: Option<(TextureId, (u32, u32))>,
+    pub liked: bool,
+    pub unavailable: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Now {
+    pub row: Row,
+    pub position_ms: i64,
+    pub duration_ms: Option<i64>,
+    pub from_liked: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Model {
+    pub view: View,
+    pub now: Option<Now>,
+    pub rows: Vec<Row>,
+    pub cursor: usize,
+    pub unheard: usize,
+    pub liked: usize,
+    pub paused: bool,
+    pub now_ms: i64,
+    pub status: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Hits {
+    pub buttons: Vec<(Rect, Action)>,
+    pub rows: Vec<(Rect, usize)>,
+    pub tabs: Vec<(Rect, View)>,
+}
+
+impl Hits {
+    pub fn at(&self, x: f32, y: f32) -> Option<Hit> {
+        if let Some((_, a)) = self.buttons.iter().find(|(r, _)| r.contains(x, y)) {
+            return Some(Hit::Action(*a));
+        }
+        if let Some((_, v)) = self.tabs.iter().find(|(r, _)| r.contains(x, y)) {
+            return Some(Hit::Tab(*v));
+        }
+        self.rows
+            .iter()
+            .find(|(r, _)| r.contains(x, y))
+            .map(|(_, i)| Hit::Row(*i))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    Action(Action),
+    Tab(View),
+    Row(usize),
+}
+
+pub fn is_compact(w: f32, h: f32) -> bool {
+    w < h || Scale::fit(w, h, DESIGN_H_DP, DESIGN_MIN_W_DP).width_dp < COMPACT_WIDTH_DP
+}
+
+pub fn scale_for(w: f32, h: f32) -> Scale {
+    if is_compact(w, h) {
+        Scale::fit(w, h, h * PHONE_CANVAS_DP / w.max(1.0), PHONE_CANVAS_DP)
+    } else {
+        Scale::fit(w, h, DESIGN_H_DP, DESIGN_MIN_W_DP)
+    }
+}
+
+pub fn clock(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+pub fn waited(published_ms: i64, now_ms: i64) -> String {
+    let h = (now_ms - published_ms).max(0) / 3_600_000;
+    match h {
+        0 => "this hour".into(),
+        1..=47 => format!("{h} h ago"),
+        _ => format!("{} days ago", h / 24),
+    }
+}
+
+pub struct Screen {
+    toasts: ToastStack,
+    tabs: SegmentedState,
+}
+
+impl Screen {
+    pub fn new(s: &Skin) -> Screen {
+        Screen {
+            toasts: ToastStack::new(&s.theme, ToastConfig::default()),
+            tabs: SegmentedState::new(&s.theme, 3, 0),
+        }
+    }
+
+    pub fn say(&mut self, text: &str) {
+        self.toasts.say(text.to_string());
+    }
+
+    pub fn step(&mut self, dt: f32) {
+        self.toasts.step(dt);
+        self.tabs.step(dt);
+    }
+
+    pub fn settled(&self) -> bool {
+        self.toasts.is_settled() && self.tabs.is_settled()
+    }
+
+    pub fn paint(
+        &mut self,
+        r: &mut Renderer,
+        s: &Skin,
+        m: &Model,
+        w: f32,
+        h: f32,
+    ) -> (Painter, Hits) {
+        let sc = scale_for(w, h);
+        let mut p = Painter::new(w, h);
+        let mut hits = Hits::default();
+        backdrop(&mut p, s, m.now.as_ref().map(|n| &n.row), Rect::new(0.0, 0.0, w, h));
+        p.push_scale_about(0.0, 0.0, sc.factor);
+        let full = Rect::new(0.0, 0.0, sc.width_dp, sc.height_dp);
+        if is_compact(w, h) {
+            self.phone(&mut p, r, s, m, full, &mut hits);
+        } else {
+            self.wide(&mut p, r, s, m, full, &mut hits);
+        }
+        let toast_h = s.theme.spacing.tab_height * 2.0;
+        let toast_area = Rect::new(
+            gap(s),
+            full.h - toast_h - s.theme.spacing.tab_height - gap(s),
+            full.w - gap(s) * 2.0,
+            toast_h,
+        );
+        let views = self.toasts.views();
+        let measured = measure_toasts(r, s, &views);
+        let l = layout_toasts(&s.theme, &ToastConfig::default(), &views, &measured, toast_area);
+        toast_stack(&mut p, s, &views, &l);
+        p.pop_transform();
+        let f = sc.factor;
+        let px = |r: Rect| Rect::new(r.x * f, r.y * f, r.w * f, r.h * f);
+        hits.buttons.iter_mut().for_each(|(r, _)| *r = px(*r));
+        hits.rows.iter_mut().for_each(|(r, _)| *r = px(*r));
+        hits.tabs.iter_mut().for_each(|(r, _)| *r = px(*r));
+        (p, hits)
+    }
+
+    fn wide(&mut self, p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, hits: &mut Hits) {
+        let g = gap(s) * 1.5;
+        let left_w = full.w * 0.42;
+        let art_w = left_w - g * 2.0;
+        let bottom = full.h - s.theme.spacing.tab_height - g * 0.5;
+        match &m.now {
+            Some(now) => {
+                let art_r = Rect::new(g, g * 1.5, art_w, art_w * 9.0 / 16.0);
+                art(p, s, &now.row, art_r, s.theme.radii.card);
+                let y = now_text(p, s, now, g, art_r.bottom() + g, art_w, s.theme.type_scale.title);
+                let y = seek(p, s, now, g, y + g, art_w) + g;
+                let t = transport_rects(s, g, y, Some(art_w));
+                transport(p, s, &t, m.paused, now.row.liked, hits);
+            }
+            None => empty(p, s, m, Rect::new(g, g, art_w, bottom - g)),
+        }
+        let panel = Rect::new(left_w, g, full.w - left_w - g, bottom - g);
+        glass(p, s, panel, s.theme.radii.panel * 0.5, 0.45);
+        let inner = Rect::new(panel.x + g * 0.6, panel.y + g * 0.6, panel.w - g * 1.2, panel.h - g * 1.2);
+        let y = list_header(p, s, m, inner.x, inner.y, inner.w);
+        list(p, s, m, Rect::new(inner.x, y, inner.w, inner.bottom() - y), false, hits);
+        hints(p, r, s, m, full, full.h - g * 0.5);
+    }
+
+    fn phone(&mut self, p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, hits: &mut Hits) {
+        let g = gap(s);
+        let views = [View::Playing, View::Queue, View::Liked];
+        let segs = [
+            Segment::new("Playing"),
+            Segment::new("Queue").count(m.unheard as u32),
+            Segment::new("Liked").count(m.liked as u32),
+        ];
+        let cfg = SegmentedConfig::default();
+        let measured = measure_segments(r, s, &segs, &cfg);
+        let l = layout_segments(&s.theme.segmented, &measured, Rect::new(g, g * 1.5, full.w - g * 2.0, 0.0), &cfg);
+        let selected = views.iter().position(|v| *v == m.view).unwrap_or(0);
+        self.tabs.set_selected(selected);
+        self.tabs.sync_focus(None);
+        self.tabs.fit(&l);
+        segmented_control(p, s, &segs, &l, &self.tabs);
+        for (i, rect) in l.rects.iter().enumerate() {
+            hits.tabs.push((*rect, views[i]));
+        }
+        let top = l.track.bottom() + g * 1.5;
+        let body = Rect::new(g, top, full.w - g * 2.0, full.h - top - g);
+        if m.view != View::Playing {
+            let y = list_header(p, s, m, body.x, body.y, body.w);
+            list(p, s, m, Rect::new(body.x, y, body.w, body.bottom() - y), true, hits);
+            return;
+        }
+        let Some(now) = &m.now else {
+            empty(p, s, m, body);
+            return;
+        };
+        let art_r = Rect::new(body.x, body.y, body.w, body.w * 9.0 / 16.0);
+        art(p, s, &now.row, art_r, s.theme.radii.panel * 0.5);
+        let y = now_text(p, s, now, body.x, art_r.bottom() + g, body.w, s.theme.type_scale.display * 0.75);
+        let y = seek(p, s, now, body.x, y + g, body.w) + g * 1.5;
+        let t = transport_rects(s, body.x, y, Some(body.w));
+        transport(p, s, &t, m.paused, now.row.liked, hits);
+        if let Some(next) = m.rows.iter().find(|r| r.title != now.row.title) {
+            let peek = Rect::new(body.x, full.h - g * 3.2, body.w, g * 2.4);
+            glass(p, s, peek, peek.h * 0.5, 0.45);
+            let t = &s.theme.type_scale;
+            text(
+                p,
+                s,
+                (peek.x + g, peek.y + (peek.h - line_h(s, t.hint)) * 0.5),
+                &format!("Next: {}", next.title),
+                style(t.hint, t.medium, 0.8, peek.w - g * 2.0, 1),
+            );
+            hits.tabs.push((peek, View::Queue));
+        }
+    }
+}
+
+fn gap(s: &Skin) -> f32 {
+    s.theme.spacing.tab_pad
+}
+
+fn line_h(s: &Skin, size: f32) -> f32 {
+    size * s.theme.type_scale.line_height
+}
+
+fn style(size: f32, weight: u16, alpha: f32, width: f32, lines: usize) -> ThemedText {
+    ThemedText {
+        size,
+        weight,
+        alpha,
+        width,
+        lines,
+        align: TextAlign::Left,
+    }
+}
+
+fn text(p: &mut Painter, s: &Skin, at: (f32, f32), t: &str, look: ThemedText) {
+    themed_text(p, s, at, t, look);
+}
+
+fn backdrop(p: &mut Painter, s: &Skin, now: Option<&Row>, full: Rect) {
+    let th = &s.theme;
+    glowing_backdrop(
+        p,
+        full,
+        th.ink,
+        th.accent.alpha(0.25),
+        100.0,
+        &[Glow {
+            rect: Rect::new(-full.w * 0.2, -full.h * 0.3, full.w * 0.9, full.h * 0.9),
+            color: th.accent.alpha(0.3),
+        }],
+    );
+    if let Some((tex, size)) = now.and_then(|i| i.thumb) {
+        cover_layers(p, full, &[CoverLayer { tex, size, fade: 1.0 }], (0.5, 0.5), Color::WHITE, 0.9);
+        dimmed_backdrop(p, s, full, 1.0, 0.78);
+        fade_to_ink(p, s, full, 0.6, 90.0);
+    }
+}
+
+fn art(p: &mut Painter, s: &Skin, row: &Row, rect: Rect, radius: f32) {
+    match row.thumb {
+        Some((tex, size)) => {
+            p.shadow(rect, radius, gap(s), s.ink(0.6), 0.0, gap(s) * 0.3);
+            cover_image(p, CoverLayer { tex, size, fade: 1.0 }, rect, radius, (0.5, 0.5), Color::WHITE, 1.0);
+        }
+        None => {
+            p.fill(rect, radius, s.paper(0.08));
+            icon(p, rect, Icon::Waveform, "", s.theme.type_scale.bold, s.paper(0.4));
+        }
+    }
+}
+
+fn empty(p: &mut Painter, s: &Skin, m: &Model, area: Rect) {
+    let hint = m.status.clone().unwrap_or_else(|| {
+        "Import your subscriptions with tunebench import <file>, then they refresh here.".into()
+    });
+    message_in(p, s, area, "Nothing unheard", &hint, true);
+}
+
+fn now_text(p: &mut Painter, s: &Skin, now: &Now, x: f32, y: f32, width: f32, title: f32) -> f32 {
+    let t = &s.theme.type_scale;
+    text(p, s, (x, y), &now.row.title, style(title, t.bold, 0.97, width, 2));
+    let y = y + line_h(s, title) * 2.0 + t.hint * 0.4;
+    let from = if now.from_liked {
+        format!("{}, from Liked", now.row.channel)
+    } else {
+        now.row.channel.clone()
+    };
+    text(p, s, (x, y), &from, style(t.hint, t.medium, 0.7, width, 1));
+    y + line_h(s, t.hint)
+}
+
+fn seek(p: &mut Painter, s: &Skin, now: &Now, x: f32, y: f32, w: f32) -> f32 {
+    let t = &s.theme.type_scale;
+    let side = t.hint * 3.2;
+    let track_h = s.theme.list.bar_width * 1.5;
+    let inset = side + gap(s) * 0.4;
+    let track = Rect::new(x + inset, y, (w - inset * 2.0).max(track_h), track_h);
+    let shown = match now.duration_ms {
+        Some(d) if d > 0 => now.position_ms as f32 / d as f32,
+        _ => 0.0,
+    };
+    seek_bar(p, s, track, &SeekSpec { shown, marks: &[], accent: s.theme.accent, focus: false });
+    let left = now
+        .duration_ms
+        .map(|d| format!("-{}", clock(d - now.position_ms)))
+        .unwrap_or_default();
+    seek_times(p, s, track, &clock(now.position_ms), &left, t.hint * 0.85, side, gap(s) * 0.4);
+    y + track_h
+}
+
+struct Transport {
+    prev: Rect,
+    play: Rect,
+    next: Rect,
+    like: Rect,
+}
+
+fn transport_rects(s: &Skin, x: f32, y: f32, centred_in: Option<f32>) -> Transport {
+    let small = s.theme.spacing.tab_height.max(MIN_TOUCH_DP);
+    let big = s.theme.spacing.button_height.max(small);
+    let g = s.theme.spacing.pill_gap;
+    let total = small * 3.0 + big + g * 3.0 + gap(s);
+    let x = centred_in.map_or(x, |w| x + (w - total) * 0.5);
+    let mid = y + big * 0.5;
+    let at = |x: f32, side: f32| Rect::new(x, mid - side * 0.5, side, side);
+    let prev = at(x, small);
+    let play = at(prev.right() + g, big);
+    let next = at(play.right() + g, small);
+    let like = at(next.right() + g + gap(s), small);
+    Transport { prev, play, next, like }
+}
+
+fn transport(p: &mut Painter, s: &Skin, t: &Transport, paused: bool, liked: bool, hits: &mut Hits) {
+    let th = &s.theme;
+    for (rect, which, state, action) in [
+        (t.prev, Icon::Previous, ChipState::Rest, Action::Previous),
+        (t.play, if paused { Icon::Play } else { Icon::Pause }, ChipState::Focus, Action::PlayPause),
+        (t.next, Icon::Next, ChipState::Rest, Action::Next),
+        (
+            t.like,
+            if liked { Icon::Liked } else { Icon::Like },
+            if liked { ChipState::Open } else { ChipState::Rest },
+            Action::Like,
+        ),
+    ] {
+        chip(p, s, rect, state, th.accent);
+        icon(p, rect, which, "", th.type_scale.bold, chip_ink(s, state));
+        hits.buttons.push((rect, action));
+    }
+}
+
+fn list_header(p: &mut Painter, s: &Skin, m: &Model, x: f32, y: f32, w: f32) -> f32 {
+    let t = &s.theme.type_scale;
+    let (title, sub) = match m.view {
+        View::Liked => (
+            "Liked".to_string(),
+            match m.liked {
+                1 => "1 track".to_string(),
+                n => format!("{n} tracks, newest like first"),
+            },
+        ),
+        _ => ("Up next".to_string(), format!("{} unheard, oldest first", m.unheard)),
+    };
+    text(p, s, (x, y), &title, style(t.title, t.bold, 0.95, w * 0.5, 1));
+    themed_text(
+        p,
+        s,
+        (x + w * 0.4, y + (t.title - t.hint) * 0.5),
+        &sub,
+        ThemedText { size: t.hint, weight: t.medium, alpha: 0.6, width: w * 0.6, lines: 1, align: TextAlign::Right },
+    );
+    y + line_h(s, t.title) + gap(s) * 0.5
+}
+
+fn list(p: &mut Painter, s: &Skin, m: &Model, area: Rect, narrow: bool, hits: &mut Hits) {
+    let th = &s.theme;
+    let t = &th.type_scale;
+    if m.rows.is_empty() {
+        let hint = match m.view {
+            View::Liked => "Press L while a track plays to keep it here.",
+            _ => "Everything is heard. New uploads appear after the next refresh.",
+        };
+        message_in(p, s, area, "Empty", hint, true);
+        return;
+    }
+    let row_h = line_h(s, t.hint) * 2.0 + th.list.cell_pad * 2.0;
+    let thumb_w = if narrow { row_h - th.list.cell_pad } else { row_h * 16.0 / 9.0 - th.list.cell_pad };
+    let cols = [ColumnWidth::Fixed(thumb_w), ColumnWidth::Flex(1.0)];
+    let metrics = ListMetrics::new(m.rows.len(), row_h, th.spacing.control_inset, 2);
+    let anchor = area.h * th.spacing.scroll_anchor;
+    let offset = (metrics.row_top(m.cursor) - anchor).clamp(0.0, metrics.max_offset(area.h));
+    let view = ListView {
+        area,
+        metrics,
+        columns: &cols,
+        focus: Some((m.cursor, 1.0)),
+        selected: None,
+        loading: None,
+    };
+    let now_title = m.now.as_ref().map(|n| n.row.title.as_str());
+    list_view(p, s, &view, &offset, |p, row| {
+        let item = &m.rows[row.index];
+        if let Some(r) = row.rect.intersect(&area) {
+            hits.rows.push((r, row.index));
+        }
+        let flipped = row.focus > 0.5 && th.focus.text_flip > 0.5;
+        let colour = |a: f32| if flipped { th.ink.alpha(a) } else { s.txt(a) };
+        let c = row.cells[0];
+        let thumb = Rect::new(c.x, row.rect.y + th.list.cell_pad * 0.5, c.w, row.rect.h - th.list.cell_pad);
+        art(p, s, item, thumb, th.list.row_radius);
+        if Some(item.title.as_str()) == now_title {
+            p.fill(thumb, th.list.row_radius, s.ink(0.55));
+            icon(p, thumb, Icon::Waveform, "", t.bold, s.paper(0.95));
+        }
+        let cell = row.cells[1];
+        let y = row.rect.y + th.list.cell_pad;
+        p.text(cell.x, y, &item.title, TextStyle::new(t.hint, t.medium, colour(if item.unavailable { 0.45 } else { 0.95 })).width(cell.w).lines(1));
+        let mut meta = item.channel.clone();
+        if item.liked && m.view != View::Liked {
+            meta.push_str(", liked");
+        }
+        if item.unavailable {
+            meta.push_str(", unavailable");
+        }
+        let when = waited(item.published_ms, m.now_ms);
+        if narrow {
+            meta = format!("{meta}, {when}");
+        }
+        let meta_w = if narrow { cell.w } else { cell.w * 0.65 };
+        p.text(cell.x, y + line_h(s, t.hint), &meta, TextStyle::new(t.hint, t.regular, colour(0.6)).width(meta_w).lines(1));
+        if !narrow {
+            p.text(
+                cell.x,
+                y + line_h(s, t.hint),
+                &when,
+                TextStyle::new(t.hint, t.regular, colour(0.6)).width(cell.w).align(TextAlign::Right).lines(1),
+            );
+        }
+    });
+}
+
+fn hints(p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, bottom: f32) {
+    let mut items = vec![
+        Hint { key: "Space", label: if m.paused { "play" } else { "pause" } },
+        Hint { key: "N", label: "next" },
+        Hint { key: "L", label: "like" },
+        Hint { key: "Up Down", label: "move" },
+    ];
+    match m.view {
+        View::Liked => items.push(Hint { key: "Q", label: "queue" }),
+        _ => items.push(Hint { key: "K", label: "liked" }),
+    }
+    if m.view != View::Playing {
+        items.push(Hint { key: "Esc", label: "back" });
+    }
+    let probe = hint_bar_layout(r, s, &items, full, 0.0);
+    let l = hint_bar_layout(r, s, &items, full, bottom - probe.bar.h);
+    hint_bar(p, s, &items, &l, 1.0);
+}

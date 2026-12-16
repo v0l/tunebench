@@ -1,1 +1,2 @@
-pub mod mockups;
+pub mod app;
+pub mod screen;

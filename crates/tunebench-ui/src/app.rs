@@ -1,0 +1,537 @@
+use glass_bench::core::input::KeyName;
+use glass_bench::core::keymap::{Dispatch, KeyMap, Mode, RemoteButton};
+use tunebench_core::store::{Context, NowPlaying, Store, Track};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    PlayPause,
+    Next,
+    Previous,
+    Like,
+    CursorUp,
+    CursorDown,
+    PlayCursor,
+    SeekBack,
+    SeekForward,
+    VolumeUp,
+    VolumeDown,
+    ShowQueue,
+    ShowLiked,
+    ShowPlaying,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    Playing,
+    Queue,
+    Liked,
+}
+
+pub const SEEK_STEP_S: u64 = 10;
+pub const VOLUME_STEP: u32 = 5;
+
+pub fn keymap() -> KeyMap<Action> {
+    KeyMap::new()
+        .bind(KeyName::Space, Mode::Any, Action::PlayPause)
+        .bind(KeyName::PlayPause, Mode::Any, Action::PlayPause)
+        .bind(KeyName::Play, Mode::Any, Action::PlayPause)
+        .bind(KeyName::Pause, Mode::Any, Action::PlayPause)
+        .bind(RemoteButton::Play, Mode::Any, Action::PlayPause)
+        .bind(KeyName::Char('n'), Mode::Any, Action::Next)
+        .bind(KeyName::Right, Mode::Any, Action::Next)
+        .bind(KeyName::FastForward, Mode::Any, Action::Next)
+        .bind(KeyName::Char('p'), Mode::Any, Action::Previous)
+        .bind(KeyName::Left, Mode::Any, Action::Previous)
+        .bind(KeyName::Rewind, Mode::Any, Action::Previous)
+        .bind(KeyName::Char('l'), Mode::Any, Action::Like)
+        .bind(KeyName::Green, Mode::Any, Action::Like)
+        .bind_repeating(KeyName::Up, Mode::Any, Action::CursorUp)
+        .bind_repeating(KeyName::Down, Mode::Any, Action::CursorDown)
+        .bind(KeyName::Enter, Mode::Any, Action::PlayCursor)
+        .bind_repeating(KeyName::Char(','), Mode::Any, Action::SeekBack)
+        .bind_repeating(KeyName::Char('.'), Mode::Any, Action::SeekForward)
+        .bind_repeating(KeyName::Char('='), Mode::Any, Action::VolumeUp)
+        .bind_repeating(KeyName::Char('-'), Mode::Any, Action::VolumeDown)
+        .bind(KeyName::Char('q'), Mode::Any, Action::ShowQueue)
+        .bind(KeyName::Char('k'), Mode::Any, Action::ShowLiked)
+        .bind(KeyName::Char('o'), Mode::Any, Action::ShowPlaying)
+}
+
+pub trait Playback {
+    fn load(&mut self, track: &Track, from_ms: i64) -> Result<(), String>;
+    fn stop(&mut self);
+    fn set_paused(&mut self, paused: bool);
+    fn seek_ms(&mut self, to_ms: i64);
+    fn set_volume(&mut self, percent: u32);
+    fn position_ms(&self) -> i64;
+    fn poll(&mut self) -> Vec<PlaybackEvent>;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlaybackEvent {
+    Started,
+    Ended,
+    Failed { unavailable: bool, reason: String },
+    Duration(i64),
+}
+
+pub struct App<P: Playback> {
+    pub store: Store,
+    pub player: P,
+    pub view: View,
+    pub cursor: usize,
+    pub now: Option<NowPlaying>,
+    pub queue: Vec<Track>,
+    pub liked: Vec<Track>,
+    pub paused: bool,
+    pub volume: u32,
+    pub toasts: Vec<String>,
+    loaded: Option<String>,
+    keymap: KeyMap<Action>,
+}
+
+impl<P: Playback> App<P> {
+    pub fn new(store: Store, player: P, volume: u32) -> Result<App<P>, String> {
+        let mut app = App {
+            store,
+            player,
+            view: View::Playing,
+            cursor: 0,
+            now: None,
+            queue: Vec::new(),
+            liked: Vec::new(),
+            paused: true,
+            volume,
+            toasts: Vec::new(),
+            loaded: None,
+            keymap: keymap(),
+        };
+        app.player.set_volume(volume);
+        app.reload()?;
+        Ok(app)
+    }
+
+    pub fn reload(&mut self) -> Result<(), String> {
+        self.now = self.store.resume_or_head()?;
+        self.queue = self.store.queue()?;
+        self.liked = self.store.liked()?;
+        let len = self.list().len();
+        self.cursor = self.cursor.min(len.saturating_sub(1));
+        Ok(())
+    }
+
+    pub fn list(&self) -> &[Track] {
+        match self.view {
+            View::Liked => &self.liked,
+            _ => &self.queue,
+        }
+    }
+
+    pub fn key(&mut self, k: KeyName, repeat: bool, now_ms: i64) -> Result<bool, String> {
+        match self.keymap.dispatch(k, Mode::Any, repeat) {
+            Dispatch::Action(a) => self.act(a, now_ms).map(|_| true),
+            Dispatch::Back if self.view != View::Playing => {
+                self.view = View::Playing;
+                self.cursor = 0;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn current_id(&self) -> Option<String> {
+        self.now.as_ref().map(|n| n.track.video_id.clone())
+    }
+
+    fn start_current(&mut self) -> Result<(), String> {
+        let Some(np) = self.now.clone() else {
+            self.player.stop();
+            self.loaded = None;
+            return Ok(());
+        };
+        if self.loaded.as_deref() == Some(np.track.video_id.as_str()) {
+            return Ok(());
+        }
+        self.loaded = Some(np.track.video_id.clone());
+        match self.player.load(&np.track, np.position_ms) {
+            Ok(()) => {
+                self.player.set_paused(self.paused);
+                Ok(())
+            }
+            Err(e) => {
+                self.loaded = None;
+                Err(e)
+            }
+        }
+    }
+
+    pub fn act(&mut self, a: Action, now_ms: i64) -> Result<(), String> {
+        match a {
+            Action::PlayPause => {
+                if self.now.is_none() {
+                    return Ok(());
+                }
+                self.paused = !self.paused;
+                if self.loaded.is_none() {
+                    self.start_current()?;
+                }
+                self.player.set_paused(self.paused);
+                self.save_position()?;
+            }
+            Action::Next => {
+                if let Some(id) = self.current_id() {
+                    self.store.move_past(&id, now_ms)?;
+                    self.reload()?;
+                    self.restart_player()?;
+                }
+            }
+            Action::Previous => {
+                self.save_position()?;
+                self.store.previous()?;
+                self.reload()?;
+                self.restart_player()?;
+            }
+            Action::Like => {
+                if let Some(id) = self.current_id() {
+                    let liked = self.store.toggle_like(&id, now_ms)?;
+                    self.toasts
+                        .push(if liked { "Added to Liked" } else { "Removed from Liked" }.into());
+                    self.reload()?;
+                }
+            }
+            Action::CursorUp => self.cursor = self.cursor.saturating_sub(1),
+            Action::CursorDown => {
+                self.cursor = (self.cursor + 1).min(self.list().len().saturating_sub(1))
+            }
+            Action::PlayCursor => {
+                if let Some(t) = self.list().get(self.cursor).cloned() {
+                    self.save_position()?;
+                    let ctx = if self.view == View::Liked {
+                        Context::Liked
+                    } else {
+                        Context::Queue
+                    };
+                    self.store.play(&t.video_id, ctx)?;
+                    self.paused = false;
+                    self.reload()?;
+                    self.restart_player()?;
+                }
+            }
+            Action::SeekBack | Action::SeekForward => {
+                let step = SEEK_STEP_S as i64 * 1000;
+                let at = self.player.position_ms();
+                let to = if a == Action::SeekBack { at - step } else { at + step };
+                self.player.seek_ms(to.max(0));
+            }
+            Action::VolumeUp => {
+                self.volume = (self.volume + VOLUME_STEP).min(100);
+                self.player.set_volume(self.volume);
+            }
+            Action::VolumeDown => {
+                self.volume = self.volume.saturating_sub(VOLUME_STEP);
+                self.player.set_volume(self.volume);
+            }
+            Action::ShowQueue => {
+                self.view = View::Queue;
+                self.cursor = 0;
+            }
+            Action::ShowLiked => {
+                self.view = View::Liked;
+                self.cursor = 0;
+            }
+            Action::ShowPlaying => self.view = View::Playing,
+        }
+        Ok(())
+    }
+
+    fn restart_player(&mut self) -> Result<(), String> {
+        self.loaded = None;
+        self.player.stop();
+        if self.paused {
+            return Ok(());
+        }
+        self.start_current()
+    }
+
+    pub fn save_position(&mut self) -> Result<(), String> {
+        if let (Some(id), Some(_)) = (self.current_id(), self.loaded.as_ref()) {
+            self.store.set_position(&id, self.player.position_ms())?;
+        }
+        Ok(())
+    }
+
+    pub fn tick(&mut self, now_ms: i64) -> Result<(), String> {
+        for ev in self.player.poll() {
+            match ev {
+                PlaybackEvent::Started => {}
+                PlaybackEvent::Duration(ms) => {
+                    if let Some(id) = self.current_id() {
+                        self.store.set_duration(&id, ms)?;
+                        if let Some(n) = self.now.as_mut() {
+                            n.track.duration_ms = Some(ms);
+                        }
+                    }
+                }
+                PlaybackEvent::Ended => {
+                    if let Some(id) = self.current_id() {
+                        self.store.move_past(&id, now_ms)?;
+                        self.reload()?;
+                        self.restart_player()?;
+                    }
+                }
+                PlaybackEvent::Failed { unavailable, reason } => {
+                    let Some(id) = self.current_id() else { continue };
+                    self.toasts.push(format!("Skipped: {reason}"));
+                    if unavailable {
+                        self.store.mark_unavailable(&id, &reason, now_ms)?;
+                    } else {
+                        self.paused = true;
+                    }
+                    self.reload()?;
+                    self.restart_player()?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tunebench_core::feed::{Feed, FeedEntry};
+    use tunebench_core::import::ImportedChannel;
+
+    #[derive(Default)]
+    struct Fake {
+        loaded: Vec<(String, i64)>,
+        paused: bool,
+        position: i64,
+        events: Vec<PlaybackEvent>,
+        fail_next_load: Option<String>,
+        volume: u32,
+    }
+
+    impl Playback for Fake {
+        fn load(&mut self, t: &Track, from: i64) -> Result<(), String> {
+            if let Some(e) = self.fail_next_load.take() {
+                return Err(e);
+            }
+            self.loaded.push((t.video_id.clone(), from));
+            self.position = from;
+            Ok(())
+        }
+        fn stop(&mut self) {}
+        fn set_paused(&mut self, p: bool) {
+            self.paused = p;
+        }
+        fn seek_ms(&mut self, to: i64) {
+            self.position = to;
+        }
+        fn set_volume(&mut self, v: u32) {
+            self.volume = v;
+        }
+        fn position_ms(&self) -> i64 {
+            self.position
+        }
+        fn poll(&mut self) -> Vec<PlaybackEvent> {
+            std::mem::take(&mut self.events)
+        }
+    }
+
+    const A: &str = "UCaaaaaaaaaaaaaaaaaaaaaa";
+
+    fn app(dir: &std::path::Path) -> App<Fake> {
+        let s = Store::open(&dir.join("t.db")).unwrap();
+        s.import_channels(
+            &[ImportedChannel {
+                id: A.into(),
+                title: "Alpha".into(),
+                handle: None,
+            }],
+            0,
+        )
+        .unwrap();
+        let entries = ["v1", "v2", "v3"]
+            .iter()
+            .enumerate()
+            .map(|(i, id)| FeedEntry {
+                video_id: id.to_string(),
+                channel_id: A.into(),
+                title: id.to_string(),
+                author: "Alpha".into(),
+                published_ms: i as i64 * 1000,
+                thumbnail: None,
+                views: None,
+            })
+            .collect();
+        s.apply_feed(
+            A,
+            &Feed {
+                channel_id: Some(A.into()),
+                title: None,
+                entries,
+            },
+            0,
+        )
+        .unwrap();
+        App::new(s, Fake::default(), 80).unwrap()
+    }
+
+    fn current(a: &App<Fake>) -> &str {
+        &a.now.as_ref().unwrap().track.video_id
+    }
+
+    #[test]
+    fn opening_selects_the_oldest_unheard_track_paused_without_loading_it() {
+        let d = tempfile::tempdir().unwrap();
+        let a = app(d.path());
+        assert_eq!(current(&a), "v1");
+        assert!(a.paused);
+        assert!(a.player.loaded.is_empty());
+    }
+
+    #[test]
+    fn space_starts_the_current_track_and_n_marks_it_and_moves_on() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.key(KeyName::Space, false, 1).unwrap();
+        assert_eq!(a.player.loaded, vec![("v1".into(), 0)]);
+        assert!(!a.player.paused);
+        a.key(KeyName::Char('n'), false, 2).unwrap();
+        assert_eq!(current(&a), "v2");
+        assert_eq!(a.player.loaded.last().unwrap().0, "v2");
+        assert!(!a.store.track("v1").unwrap().unwrap().is_unheard());
+        assert_eq!(a.queue.len(), 2);
+    }
+
+    #[test]
+    fn the_end_of_a_track_marks_it_listened_and_plays_the_next() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.act(Action::PlayPause, 1).unwrap();
+        a.player.events.push(PlaybackEvent::Ended);
+        a.tick(5).unwrap();
+        assert_eq!(current(&a), "v2");
+        assert_eq!(a.store.track("v1").unwrap().unwrap().listened_ms, Some(5));
+    }
+
+    #[test]
+    fn a_duration_from_the_player_reaches_the_current_track_and_the_store() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.act(Action::PlayPause, 1).unwrap();
+        a.player.events.push(PlaybackEvent::Duration(296_000));
+        a.tick(2).unwrap();
+        assert_eq!(a.now.as_ref().unwrap().track.duration_ms, Some(296_000));
+        assert_eq!(a.store.track("v1").unwrap().unwrap().duration_ms, Some(296_000));
+    }
+
+    #[test]
+    fn l_likes_without_skipping_or_marking() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.act(Action::PlayPause, 1).unwrap();
+        a.key(KeyName::Char('l'), false, 2).unwrap();
+        assert_eq!(current(&a), "v1");
+        assert!(a.store.track("v1").unwrap().unwrap().is_unheard());
+        assert_eq!(a.liked.len(), 1);
+        assert_eq!(a.toasts, vec!["Added to Liked".to_string()]);
+        a.key(KeyName::Char('l'), false, 3).unwrap();
+        assert!(a.liked.is_empty());
+    }
+
+    #[test]
+    fn an_unavailable_track_is_skipped_unheard_and_a_player_error_pauses() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.act(Action::PlayPause, 1).unwrap();
+        a.player.events.push(PlaybackEvent::Failed {
+            unavailable: true,
+            reason: "private video".into(),
+        });
+        a.tick(2).unwrap();
+        assert_eq!(current(&a), "v2");
+        assert!(a.store.track("v1").unwrap().unwrap().is_unheard());
+        a.player.events.push(PlaybackEvent::Failed {
+            unavailable: false,
+            reason: "network down".into(),
+        });
+        a.tick(3).unwrap();
+        assert_eq!(current(&a), "v2");
+        assert!(a.paused);
+        assert!(a.store.track("v2").unwrap().unwrap().is_unheard());
+    }
+
+    #[test]
+    fn quitting_mid_track_resumes_at_the_saved_position() {
+        let d = tempfile::tempdir().unwrap();
+        {
+            let mut a = app(d.path());
+            a.act(Action::PlayPause, 1).unwrap();
+            a.player.position = 42_000;
+            a.save_position().unwrap();
+        }
+        let s = Store::open(&d.path().join("t.db")).unwrap();
+        let mut a = App::new(s, Fake::default(), 80).unwrap();
+        assert_eq!(current(&a), "v1");
+        a.act(Action::PlayPause, 2).unwrap();
+        assert_eq!(a.player.loaded, vec![("v1".into(), 42_000)]);
+    }
+
+    #[test]
+    fn the_queue_cursor_plays_a_chosen_track_and_back_leaves_the_view() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.key(KeyName::Char('q'), false, 1).unwrap();
+        assert_eq!(a.view, View::Queue);
+        a.key(KeyName::Down, false, 1).unwrap();
+        a.key(KeyName::Down, false, 1).unwrap();
+        a.key(KeyName::Down, false, 1).unwrap();
+        assert_eq!(a.cursor, 2);
+        a.key(KeyName::Enter, false, 1).unwrap();
+        assert_eq!(current(&a), "v3");
+        assert_eq!(a.player.loaded.last().unwrap().0, "v3");
+        assert!(a.key(KeyName::Escape, false, 1).unwrap());
+        assert_eq!(a.view, View::Playing);
+        assert!(!a.key(KeyName::Escape, false, 1).unwrap());
+    }
+
+    #[test]
+    fn volume_and_seek_keys_reach_the_player_within_their_range() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        for _ in 0..10 {
+            a.key(KeyName::Char('='), false, 1).unwrap();
+        }
+        assert_eq!(a.player.volume, 100);
+        a.key(KeyName::Char(','), false, 1).unwrap();
+        assert_eq!(a.player.position, 0);
+        a.key(KeyName::Char('.'), false, 1).unwrap();
+        assert_eq!(a.player.position, SEEK_STEP_S as i64 * 1000);
+    }
+
+    #[test]
+    fn every_action_has_a_key() {
+        let all = [
+            Action::PlayPause,
+            Action::Next,
+            Action::Previous,
+            Action::Like,
+            Action::CursorUp,
+            Action::CursorDown,
+            Action::PlayCursor,
+            Action::SeekBack,
+            Action::SeekForward,
+            Action::VolumeUp,
+            Action::VolumeDown,
+            Action::ShowQueue,
+            Action::ShowLiked,
+            Action::ShowPlaying,
+        ];
+        let m = keymap();
+        for a in all {
+            assert!(!m.triggers_for(Mode::Any, |x| *x == a).is_empty(), "{a:?}");
+        }
+    }
+}

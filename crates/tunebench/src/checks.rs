@@ -113,6 +113,39 @@ fn check_in(dir: &std::path::Path, subscriptions: &std::path::Path, all: bool) -
     }
 }
 
+pub fn import_file(file: &std::path::Path) -> Result<(), String> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let channels = import::import(&text)?;
+    let store = Store::open_default()?;
+    let r = store.import_channels(&channels, now_ms())?;
+    println!(
+        "imported {} channels into {}: {} new, {} already known",
+        channels.len(),
+        store.path().display(),
+        r.added,
+        r.known
+    );
+    Ok(())
+}
+
+pub fn refresh() -> Result<(), String> {
+    let store = Store::open_default()?;
+    let started = Instant::now();
+    let runs = net::refresh_enabled(&store)?;
+    let new: usize = runs.iter().filter_map(|r| r.result.as_ref().ok()).map(|(n, _)| n).sum();
+    let failed = runs.iter().filter(|r| r.result.is_err()).count();
+    println!(
+        "refreshed {} channels in {} ms: {new} new tracks, {failed} failed, {} unheard",
+        runs.len(),
+        started.elapsed().as_millis(),
+        store.report()?.unheard
+    );
+    let plan = net::next_refresh(&store)?;
+    println!("next refresh in {}", fmt_dur(plan.interval));
+    Ok(())
+}
+
 pub fn db_check() -> Result<(), String> {
     let store = Store::open_default()?;
     let r = store.report()?;

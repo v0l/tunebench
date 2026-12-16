@@ -80,6 +80,14 @@ impl Player {
         }
     }
 
+    pub fn set_volume(&self, percent: u32) {
+        self.handle.set_volume(percent);
+    }
+
+    pub fn seek(&self, to: Duration) {
+        self.pipe.seek(to);
+    }
+
     pub fn reading(&self) -> Reading {
         let m = self.handle.meter();
         let s = self.handle.status();

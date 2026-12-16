@@ -10,6 +10,12 @@ workspace = true
 
 [dependencies]
 tunebench-core = { path = "../tunebench-core" }
+tunebench-ui = { path = "../tunebench-ui" }
+glass_bench = { workspace = true, features = ["bundled-fonts", "kit", "winit"] }
+winit = "0.30"
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal", "dx12"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+ureq = "3"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 log = "0.4"
 env_logger = { version = "0.11", default-features = false, features = ["humantime"] }

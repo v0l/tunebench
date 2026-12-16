@@ -1,7 +1,9 @@
 mod checks;
 mod cli;
 mod play_check;
+mod playback;
 mod player;
+mod window;
 
 use cli::Cmd;
 
@@ -33,6 +35,13 @@ fn main() -> std::process::ExitCode {
             seconds,
             from,
         } => play_check::play_check(&video_id, seconds, from),
+        Cmd::Import { file } => checks::import_file(&file),
+        Cmd::Refresh => checks::refresh(),
+        Cmd::Window { script } => script
+            .as_deref()
+            .map(window::parse_script)
+            .unwrap_or(Ok(Vec::new()))
+            .and_then(window::run),
     };
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
