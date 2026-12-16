@@ -5,6 +5,7 @@ use tunebench_core::Store;
 use tunebench_core::config::{self, Key};
 
 use crate::logging;
+use tunebench_core::logvolume::BURST_WINDOW;
 
 pub fn log_path(dir: &Path) -> Result<(), String> {
     println!("folder: {}", logging::dir(dir).display());
@@ -124,8 +125,10 @@ pub fn log_stats(dir: &Path, store: &Store) -> Result<(), String> {
     println!("largest one minute burst: {} bytes", v.largest_minute_bytes);
     println!("largest session: {} bytes", v.largest_session_bytes);
     println!(
-        "rotate at: {} bytes",
-        plan.rotate_at.map(|b| b.to_string()).unwrap_or("not yet".into())
+        "rotate at: {}",
+        plan.rotate_at
+            .map(|b| format!("{b} bytes"))
+            .unwrap_or_else(|| format!("not yet, the kept log spans {} s, under {} s", v.span.as_secs(), BURST_WINDOW.as_secs()))
     );
     println!(
         "keep files: {} (derived {}, {} {})",
