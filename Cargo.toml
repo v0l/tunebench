@@ -3,10 +3,7 @@ resolver = "3"
 members = ["crates/tunebench-core", "crates/tunebench", "crates/tunebench-ui"]
 
 [workspace.dependencies]
-glass_bench = { git = "https://github.com/v0l/glass_bench", rev = "e82093cd128972679159c743a6f3a995ed7c4f13" }
-
-[patch."https://github.com/v0l/glass_bench"]
-glass_bench = { path = "../../glass_bench-tunebench-2703/crates/glass_bench" }
+glass_bench = { git = "https://github.com/v0l/glass_bench", rev = "9e5ad22f8210f8eeec5a127191a52838bcf675aa" }
 
 [workspace.package]
 edition = "2024"
