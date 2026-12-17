@@ -98,6 +98,7 @@ impl Player {
     ) -> Result<Player, String> {
         let opened = Instant::now();
         let mut core = CorePlayer::new(url);
+        core.set_variant_height(want_height);
         core.init_decoder();
         let handle = core.audio_handle().clone();
         handle.set_volume(volume);
