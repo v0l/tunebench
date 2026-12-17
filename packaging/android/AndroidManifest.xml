@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.v0l.tunebench">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application
+        android:label="Tunebench"
+        android:debuggable="@DEBUGGABLE@"
+        android:hasCode="false"
+        android:extractNativeLibs="false">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|density">
+            <meta-data android:name="android.app.lib_name" android:value="tunebench"/>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -26,7 +26,6 @@ lumina-video-core = { default-features = false, features = ["ffmpeg", "pulse-aud
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", features = ["android-native-activity"] }
 android-activity = { version = "0.6", features = ["native-activity"] }
-android_logger = "0.14"
 
 [lib]
 crate-type = ["rlib", "cdylib"]
