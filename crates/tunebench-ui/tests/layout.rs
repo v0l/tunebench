@@ -215,6 +215,20 @@ fn a_touch_drag_scrolls_and_a_fling_carries_further_then_stops() {
 }
 
 #[test]
+fn a_picture_keeps_its_aspect_and_is_letterboxed_inside_the_area() {
+    use glass_bench::Rect;
+    use tunebench_ui::screen::contain;
+    let area = Rect::new(10.0, 20.0, 400.0, 225.0);
+    let wide = contain((1920, 1080), area);
+    assert!((wide.w - 400.0).abs() < 0.01 && (wide.h - 225.0).abs() < 0.01);
+    let square = contain((100, 100), area);
+    assert!((square.w - 225.0).abs() < 0.01 && (square.h - 225.0).abs() < 0.01);
+    assert!((square.x - (10.0 + (400.0 - 225.0) * 0.5)).abs() < 0.01);
+    let tall = contain((90, 160), Rect::new(0.0, 0.0, 300.0, 300.0));
+    assert!(tall.w < tall.h && tall.h <= 300.0 + 0.01);
+}
+
+#[test]
 fn mid_scroll_stills() {
     let Ok(dir) = std::env::var("TB_STILLS") else { return };
     for (w, h) in [(1280.0, 800.0), (390.0, 844.0)] {

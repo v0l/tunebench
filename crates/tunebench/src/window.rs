@@ -1020,6 +1020,7 @@ pub fn run(script: Vec<Step>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::Player;
 
     fn counted_refresher(runs: &std::sync::Arc<std::sync::atomic::AtomicUsize>) -> Refresher {
         let runs = runs.clone();
@@ -1034,6 +1035,59 @@ mod tests {
             }));
             rx
         })
+    }
+
+    #[test]
+    fn stills_with_a_decoded_video_frame() {
+        let Ok(out) = std::env::var("TB_STILLS") else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.mp4");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        Player::set_null_output(true);
+        let mut player = Player::open_video(clip.to_str().unwrap(), Duration::ZERO, 100, Some(450)).unwrap();
+        let started = Instant::now();
+        let mut picture = None;
+        while picture.is_none() && started.elapsed() < Duration::from_secs(30) {
+            player.poll();
+            picture = player.take_picture();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let picture = picture.expect("a decoded frame from the generated clip");
+        assert_eq!((picture.width, picture.height), (1280, 720));
+        let mut u = ui(dir.path());
+        u.app
+            .store
+            .import_channels(&[tunebench_core::import::ImportedChannel { id: "UCaaaaaaaaaaaaaaaaaaaaaa".into(), title: "Made Up Beats".into(), handle: None }], 0)
+            .unwrap();
+        let entry = tunebench_core::feed::FeedEntry {
+            video_id: "vid00000001".into(),
+            channel_id: "UCaaaaaaaaaaaaaaaaaaaaaa".into(),
+            title: "Generated test pattern".into(),
+            author: "Made Up Beats".into(),
+            published_ms: 1000,
+            thumbnail: None,
+            views: None,
+        };
+        let feed = tunebench_core::feed::Feed { channel_id: Some("UCaaaaaaaaaaaaaaaaaaaaaa".into()), title: None, max_age: None, entries: vec![entry] };
+        u.app.store.apply_feed("UCaaaaaaaaaaaaaaaaaaaaaa", &feed, 0).unwrap();
+        u.app.reload().unwrap();
+        for (w, h) in [(1280u32, 800u32), (390, 844)] {
+            let gpu = std::sync::Arc::new(glass_bench::Gpu::headless().unwrap());
+            let mut r = Renderer::new(gpu).unwrap();
+            let tex = r.create_texture(picture.width, picture.height, &picture.rgba);
+            u.picture = Some(ShownPicture { tex, size: (picture.width, picture.height) });
+            let model = u.model(&mut r);
+            let (p, hits) = u.screen.paint(&mut r, &u.skin, &model, w as f32, h as f32);
+            assert!(hits.picture_area.is_some());
+            r.render(&p).unwrap();
+            let (pw, ph, rgba) = r.read_rgba().unwrap();
+            write_png(&std::path::Path::new(&out).join(format!("video_{w}x{h}.png")), pw, ph, &rgba).unwrap();
+        }
     }
 
     fn ui(dir: &std::path::Path) -> Ui {
