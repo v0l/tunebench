@@ -263,13 +263,13 @@ pub fn startup_block(config_dir: &Path, store: &tunebench_core::Store, cmd: &str
 }
 
 pub fn audio_devices() {
-    let chosen = lumina_video_core::audio_output::preferred_output();
-    let devices = lumina_video_core::audio_output::output_devices();
+    let chosen = crate::sound::preferred_output();
+    let devices = crate::sound::output_devices();
     log::info!(
         "audio output: {} ({} devices listed{})",
         chosen.as_deref().unwrap_or("system default"),
         devices.len(),
-        if lumina_video_core::audio_output::null_output() { ", null sink on" } else { "" }
+        if crate::sound::null_output() { ", null sink on" } else { "" }
     );
     for d in devices {
         log::debug!("audio device {} ({})", d.name, d.id);

@@ -11,7 +11,27 @@ pub trait Resolver: Send + Sync + 'static {
     fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run;
 }
 
+#[derive(Default)]
 pub struct YtDlp;
+
+#[derive(Default)]
+pub struct PlaybackOff;
+
+pub const PLAYBACK_OFF: &str = "Playback is off in this Android build";
+
+impl Resolver for PlaybackOff {
+    fn resolve(&self, _: &str, _: Mode, _: &Deadline) -> Run {
+        Run {
+            result: Err(ytdlp::ResolveError::Off(PLAYBACK_OFF.into())),
+            took: Duration::ZERO,
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub type PlatformResolver = YtDlp;
+#[cfg(target_os = "android")]
+pub type PlatformResolver = PlaybackOff;
 
 impl Resolver for YtDlp {
     fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
@@ -226,6 +246,15 @@ mod tests {
 
     fn calls(f: &Fake) -> Vec<String> {
         f.calls.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_build_without_playback_says_so_and_does_not_mark_the_track_unavailable() {
+        let d = Deadline::from_history(&[]);
+        let run = PlaybackOff.resolve("v1", Mode::Audio, &d);
+        let err = run.result.unwrap_err();
+        assert_eq!(err.to_string(), PLAYBACK_OFF);
+        assert!(!err.marks_unavailable());
     }
 
     #[test]

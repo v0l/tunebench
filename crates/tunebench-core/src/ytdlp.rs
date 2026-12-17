@@ -32,6 +32,7 @@ pub enum ResolveError {
     Unavailable(String),
     Hung { after: Duration, deadline: String },
     Bad(String),
+    Off(String),
 }
 
 pub const REOPENS_AFTER_REFUSAL: u32 = 1;
@@ -57,6 +58,7 @@ impl std::fmt::Display for ResolveError {
                 after.as_millis()
             ),
             ResolveError::Bad(e) => write!(f, "{PROGRAM} output: {e}"),
+            ResolveError::Off(e) => write!(f, "{e}"),
         }
     }
 }

@@ -9,7 +9,7 @@ use glass_bench::core::input::{Button, Event, KeyName, Point};
 use glass_bench::render::image_out::write_png;
 use glass_bench::winit_keys::key_name_physical;
 use glass_bench::{Gpu, Painter, Rect, Renderer, Skin};
-use lumina_video_core::audio_output::OutputDevice;
+use crate::sound::OutputDevice;
 use tunebench_core::net;
 use tunebench_core::store::Store;
 use tunebench_core::timing::Kind;
@@ -190,7 +190,7 @@ impl Ui {
             .ok_or("store has no folder")?;
         let playback = LuminaPlayback::new(timings(&store)?);
         if let Some(id) = store.setting(Key::AudioOutput.name())?.filter(|s| !s.is_empty()) {
-            lumina_video_core::audio_output::set_preferred_output(Some(id));
+            crate::sound::set_preferred_output(Some(id));
         }
         let export_to = store
             .path()
@@ -312,7 +312,7 @@ impl Ui {
     }
 
     fn open_settings(&mut self) {
-        self.outputs = lumina_video_core::audio_output::output_devices();
+        self.outputs = crate::sound::output_devices();
         if self.cutoff_days == 0 {
             self.cutoff_days = self.default_cutoff_days();
         }
@@ -402,7 +402,7 @@ impl Ui {
             Request::Output(i) => {
                 let chosen = i.checked_sub(1).and_then(|k| self.outputs.get(k)).cloned();
                 let id = chosen.as_ref().map(|o| o.id.clone());
-                lumina_video_core::audio_output::set_preferred_output(id.clone());
+                crate::sound::set_preferred_output(id.clone());
                 self.app.store.set_setting(Key::AudioOutput.name(), id.as_deref().unwrap_or(""))?;
                 self.screen.say(&format!(
                     "Audio output: {}, from the next track",
@@ -889,7 +889,10 @@ impl ApplicationHandler for Ui {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let k = key_name_physical(&event.logical_key, &event.physical_key);
+                let k = match event.logical_key {
+                    winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack) => KeyName::Escape,
+                    _ => key_name_physical(&event.logical_key, &event.physical_key),
+                };
                 let typed = event
                     .text
                     .as_deref()
@@ -1026,9 +1029,13 @@ impl Ui {
 }
 
 pub fn run(script: Vec<Step>) -> Result<(), String> {
-    let mut ui = Ui::new(script)?;
     let el = EventLoop::new().map_err(|e| format!("no display to open a window on: {}", logging::error_chain(&e)))?;
     el.set_control_flow(ControlFlow::Poll);
+    run_on(el, script)
+}
+
+pub fn run_on(el: EventLoop<()>, script: Vec<Step>) -> Result<(), String> {
+    let mut ui = Ui::new(script)?;
     el.run_app(&mut ui).map_err(|e| logging::error_chain(&e))?;
     match ui.start_error.take() {
         Some(e) => Err(e),

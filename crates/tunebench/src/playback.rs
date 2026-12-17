@@ -2,7 +2,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use tunebench_core::mode::Mode;
-use tunebench_core::preload::{Preloader, Resolver, YtDlp};
+use tunebench_core::preload::{PlatformResolver, Preloader, Resolver};
 use tunebench_core::progress::Progress;
 use tunebench_core::store::Track;
 use tunebench_core::timing::Deadline;
@@ -40,7 +40,7 @@ struct Opening {
     since: std::time::Instant,
 }
 
-pub struct LuminaPlayback<R: Resolver = YtDlp> {
+pub struct LuminaPlayback<R: Resolver = PlatformResolver> {
     player: Option<Player>,
     pending: Option<Pending>,
     pending_reopen: Option<Opening>,
@@ -72,9 +72,9 @@ fn attempt_after_stall(attempt: u32, from_ms: i64, stuck_at_ms: i64) -> u32 {
     if stuck_at_ms > from_ms { 1 } else { attempt }
 }
 
-impl LuminaPlayback<YtDlp> {
-    pub fn new(timings: Timings) -> LuminaPlayback<YtDlp> {
-        LuminaPlayback::with_resolver(timings, YtDlp)
+impl LuminaPlayback<PlatformResolver> {
+    pub fn new(timings: Timings) -> LuminaPlayback<PlatformResolver> {
+        LuminaPlayback::with_resolver(timings, PlatformResolver::default())
     }
 }
 

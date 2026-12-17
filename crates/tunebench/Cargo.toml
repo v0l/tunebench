@@ -20,7 +20,16 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 log = "0.4"
 flexi_logger = { version = "0.32", default-features = false }
 tracing = { version = "0.1", default-features = false, features = ["log", "std"] }
+[target.'cfg(not(target_os = "android"))'.dependencies]
 lumina-video-core = { default-features = false, features = ["ffmpeg", "pulse-audio"], git = "https://github.com/v0l/lumina-video.git", rev = "bdc08d1d98dc34234cdcbf5bb97d296962a9d226" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+android_logger = "0.14"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
 
 [dev-dependencies]
 tempfile = "3"

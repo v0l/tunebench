@@ -71,6 +71,17 @@ mod tests {
     }
 
     #[test]
+    fn an_app_files_dir_alone_is_enough_with_no_home_and_no_xdg() {
+        let env = env_of(&[(CONFIG_DIR_VAR, "/data/user/0/io.v0l.tunebench/files")]);
+        for refuse in [true, false] {
+            assert_eq!(
+                resolve(&env, refuse).unwrap(),
+                PathBuf::from("/data/user/0/io.v0l.tunebench/files")
+            );
+        }
+    }
+
+    #[test]
     fn the_home_directory_is_refused_when_guarded() {
         let env = env_of(&[("HOME", "/tmp/h"), ("XDG_CONFIG_HOME", "/tmp/x")]);
         let err = resolve(&env, true).unwrap_err();
