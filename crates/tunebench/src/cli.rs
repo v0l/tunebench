@@ -118,7 +118,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
             let (mut audio_only, mut switch, mut area, mut seconds) = (false, false, None, PLAY_NEXT_SECONDS);
             let mut it = rest.iter();
             while let Some(flag) = it.next() {
-                let mut number = |it: &mut std::slice::Iter<&str>| -> Result<u64, String> {
+                let number = |it: &mut std::slice::Iter<&str>| -> Result<u64, String> {
                     let n = it.next().ok_or_else(|| format!("{flag} wants a number"))?;
                     n.parse::<u64>()
                         .ok()

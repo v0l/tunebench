@@ -35,6 +35,8 @@ pub struct Now {
     pub position_ms: i64,
     pub duration_ms: Option<i64>,
     pub from_liked: bool,
+    pub picture: Option<(TextureId, (u32, u32))>,
+    pub video_on: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +58,7 @@ pub struct Hits {
     pub rows: Vec<(Rect, usize)>,
     pub rows_built: usize,
     pub tabs: Vec<(Rect, View)>,
+    pub picture_area: Option<Rect>,
 }
 
 impl Hits {
@@ -259,6 +262,7 @@ impl Screen {
         hits.buttons.iter_mut().for_each(|(r, _)| *r = px(*r));
         hits.rows.iter_mut().for_each(|(r, _)| *r = px(*r));
         hits.tabs.iter_mut().for_each(|(r, _)| *r = px(*r));
+        hits.picture_area = hits.picture_area.map(px);
         (p, hits)
     }
 
@@ -284,10 +288,11 @@ impl Screen {
             Some(now) => {
                 let art_r = Rect::new(g, g * 1.5, art_w, art_w * 9.0 / 16.0);
                 art(p, s, &now.row, art_r, s.theme.radii.card);
+                art_picture(p, s, now, art_r, s.theme.radii.card, hits);
                 let y = now_text(p, s, now, g, art_r.bottom() + g, art_w, s.theme.type_scale.title);
                 let y = seek(p, s, now, g, y + g, art_w) + g;
                 let t = transport_rects(s, g, y, Some(art_w));
-                transport(p, s, &t, m.paused, now.row.liked, hits);
+                transport(p, s, &t, m.paused, now.row.liked, now.video_on, hits);
             }
             None => empty(p, s, m, Rect::new(g, g, art_w, list_bottom - g)),
         }
@@ -348,10 +353,11 @@ impl Screen {
         };
         let art_r = Rect::new(body.x, body.y, body.w, body.w * 9.0 / 16.0);
         art(p, s, &now.row, art_r, s.theme.radii.panel * 0.5);
+        art_picture(p, s, now, art_r, s.theme.radii.panel * 0.5, hits);
         let y = now_text(p, s, now, body.x, art_r.bottom() + g, body.w, s.theme.type_scale.display * 0.75);
         let y = seek(p, s, now, body.x, y + g, body.w) + g * 1.5;
         let t = transport_rects(s, body.x, y, Some(body.w));
-        transport(p, s, &t, m.paused, now.row.liked, hits);
+        transport(p, s, &t, m.paused, now.row.liked, now.video_on, hits);
         if let Some(next) = m.rows.iter().find(|r| r.title != now.row.title) {
             let peek = Rect::new(body.x, full.h - g * 3.2, body.w, g * 2.4);
             glass(p, s, peek, peek.h * 0.5, 0.45);
@@ -415,6 +421,23 @@ pub fn backdrop(p: &mut Painter, s: &Skin, now: Option<&Row>, full: Rect) {
     }
 }
 
+pub fn contain(size: (u32, u32), area: Rect) -> Rect {
+    let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
+    let k = (area.w / w).min(area.h / h);
+    let (cw, ch) = (w * k, h * k);
+    Rect::new(area.x + (area.w - cw) * 0.5, area.y + (area.h - ch) * 0.5, cw, ch)
+}
+
+fn art_picture(p: &mut Painter, s: &Skin, now: &Now, rect: Rect, radius: f32, hits: &mut Hits) {
+    if !now.video_on {
+        return;
+    }
+    hits.picture_area = Some(rect);
+    let Some((tex, size)) = now.picture else { return };
+    p.fill(rect, radius, s.ink(1.0));
+    p.image(tex, contain(size, rect), 0.0, Rect::new(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+}
+
 fn art(p: &mut Painter, s: &Skin, row: &Row, rect: Rect, radius: f32) {
     match row.thumb {
         Some((tex, size)) => {
@@ -474,13 +497,14 @@ struct Transport {
     play: Rect,
     next: Rect,
     like: Rect,
+    video: Rect,
 }
 
 fn transport_rects(s: &Skin, x: f32, y: f32, centred_in: Option<f32>) -> Transport {
     let small = s.theme.spacing.tab_height.max(MIN_TOUCH_DP);
     let big = s.theme.spacing.button_height.max(small);
     let g = s.theme.spacing.pill_gap;
-    let total = small * 3.0 + big + g * 3.0 + gap(s);
+    let total = small * 4.0 + big + g * 4.0 + gap(s) * 2.0;
     let x = centred_in.map_or(x, |w| x + (w - total) * 0.5);
     let mid = y + big * 0.5;
     let at = |x: f32, side: f32| Rect::new(x, mid - side * 0.5, side, side);
@@ -488,10 +512,11 @@ fn transport_rects(s: &Skin, x: f32, y: f32, centred_in: Option<f32>) -> Transpo
     let play = at(prev.right() + g, big);
     let next = at(play.right() + g, small);
     let like = at(next.right() + g + gap(s), small);
-    Transport { prev, play, next, like }
+    let video = at(like.right() + g + gap(s), small);
+    Transport { prev, play, next, like, video }
 }
 
-fn transport(p: &mut Painter, s: &Skin, t: &Transport, paused: bool, liked: bool, hits: &mut Hits) {
+fn transport(p: &mut Painter, s: &Skin, t: &Transport, paused: bool, liked: bool, video_on: bool, hits: &mut Hits) {
     let th = &s.theme;
     for (rect, which, state, action) in [
         (t.prev, Icon::Previous, ChipState::Rest, Action::Previous),
@@ -502,6 +527,12 @@ fn transport(p: &mut Painter, s: &Skin, t: &Transport, paused: bool, liked: bool
             if liked { Icon::Liked } else { Icon::Like },
             if liked { ChipState::Open } else { ChipState::Rest },
             Action::Like,
+        ),
+        (
+            t.video,
+            if video_on { Icon::Fit } else { Icon::Waveform },
+            if video_on { ChipState::Rest } else { ChipState::Open },
+            Action::ToggleVideo,
         ),
     ] {
         chip(p, s, rect, state, th.accent);

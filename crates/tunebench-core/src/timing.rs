@@ -11,6 +11,7 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
         "REOPENS_AFTER_REFUSAL",
         "googlevideo refuses single requests with 403 (measured 2 of about 45 opens, 0 of 30 repeats on the same URLs), so one fresh resolve and reopen is tried before a track is shown as unavailable",
     ),
+    ("BT709_FROM_HEIGHT", "colour matrix choice when the stream does not say: pictures below this height are BT.601 and the rest BT.709, the convention lumina uses for its own draw path"),
     ("DEFAULT_TAIL", "lines printed by log tail when no count is given, a terminal screen"),
     ("PLAY_NEXT_SECONDS", "seconds the first track plays in play next before it advances, a check length like the other play check flags"),
     ("SEEK_STEP_S", "seek step of the comma and full stop keys, a design choice like a remote's skip button"),

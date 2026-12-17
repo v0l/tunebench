@@ -40,6 +40,8 @@ fn model_with(view: View, rows: usize, now: bool, status: Option<&str>) -> Model
             position_ms: 83_000,
             duration_ms: Some(296_000),
             from_liked: false,
+            picture: None,
+            video_on: true,
         }),
         rows: (0..rows).map(row).collect(),
         cursor: 1.min(rows.saturating_sub(1)),

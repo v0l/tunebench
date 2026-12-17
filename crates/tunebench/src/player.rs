@@ -303,10 +303,6 @@ impl Player {
         self.first_sound
     }
 
-    pub fn first_picture(&self) -> Option<Duration> {
-        self.first_picture
-    }
-
     pub fn decoded_to_end(&self) -> bool {
         self.ended || self.handle.status().ended
     }

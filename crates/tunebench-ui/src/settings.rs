@@ -15,6 +15,7 @@ pub const RETRY_UNAVAILABLE: &str = "retry";
 pub const EXPORT_LIKED: &str = "export_liked";
 pub const OUTPUT: &str = "output";
 pub const THEME: &str = "theme";
+pub const VIDEO: &str = "video";
 pub const DAY_MS: i64 = 86_400_000;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +34,7 @@ pub struct Facts {
     pub liked: usize,
     pub import_path: String,
     pub theme: String,
+    pub video: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub enum Request {
     ExportLiked,
     Output(usize),
     Theme(String),
+    Video(bool),
 }
 
 pub fn date(ms: i64) -> String {
@@ -158,7 +161,11 @@ pub fn model(f: &Facts) -> SettingsModel {
         Category::new(
             AUDIO,
             "Audio",
-            vec![Row::picker(OUTPUT, "Output", &outputs, f.output.min(outputs.len().saturating_sub(1)))],
+            vec![
+                Row::toggle(VIDEO, "Play the video", f.video)
+                    .detail("On by default; off plays audio only, which starts faster and uses less data"),
+                Row::picker(OUTPUT, "Output", &outputs, f.output.min(outputs.len().saturating_sub(1))),
+            ],
         )
         .icon("A")
         .summary(outputs.get(f.output).copied().unwrap_or("System default")),
@@ -181,6 +188,7 @@ pub fn request(path: &str, value: Option<&Value>) -> Option<Request> {
         (LIBRARY, RETRY_UNAVAILABLE, None) => Some(Request::RetryUnavailable),
         (LIBRARY, EXPORT_LIKED, None) => Some(Request::ExportLiked),
         (AUDIO, OUTPUT, Some(Value::Index(i))) => Some(Request::Output(*i)),
+        (AUDIO, VIDEO, Some(Value::Bool(on))) => Some(Request::Video(*on)),
         (APPEARANCE, THEME, Some(Value::Index(i))) => crate::theme::PRESETS
             .get(*i)
             .map(|p| Request::Theme(p.to_string())),
@@ -208,6 +216,7 @@ pub fn facts_from(store: &Store, query: &str, cutoff_days: u32, now_ms: i64) -> 
         liked: store.liked()?.len(),
         import_path: String::new(),
         theme: config::get(store, Key::Theme)?,
+        video: config::get(store, Key::PlayerVideo)? == "true",
     };
     f.cutoff_days = cutoff_days.min(max_cutoff_days(&f));
     f.cutoff_count = store.unheard_before(cutoff_ms(&f))?;
@@ -252,6 +261,7 @@ mod tests {
             liked: 3,
             import_path: "/tmp/subs.json".into(),
             theme: "cinema".into(),
+            video: true,
         }
     }
 

@@ -131,6 +131,11 @@ fn load_thumb(path: &Path, url: Option<&str>) -> Decoded {
     Some((w, h, img.into_raw()))
 }
 
+struct ShownPicture {
+    tex: glass_bench::TextureId,
+    size: (u32, u32),
+}
+
 struct Live {
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
@@ -147,6 +152,7 @@ pub struct Ui {
     visible: std::ops::Range<usize>,
     cursor: (f32, f32),
     thumbs: Thumbs,
+    picture: Option<ShownPicture>,
     last: Instant,
     last_save: Instant,
     refresh: Option<Receiver<Result<net::RefreshRun, String>>>,
@@ -161,6 +167,7 @@ pub struct Ui {
     cutoff_days: u32,
     outputs: Vec<OutputDevice>,
     start_error: Option<String>,
+    area_height: Option<u32>,
 }
 
 fn timings(store: &Store) -> Result<Timings, String> {
@@ -230,6 +237,8 @@ impl Ui {
             cutoff_days: 0,
             outputs: Vec::new(),
             start_error: None,
+            area_height: None,
+            picture: None,
         })
     }
 
@@ -400,6 +409,10 @@ impl Ui {
                     "Audio output: {}, from the next track",
                     chosen.map(|o| o.name).unwrap_or_else(|| "System default".into())
                 ));
+            }
+            Request::Video(on) => {
+                self.app.set_video(on)?;
+                self.screen.say(if on { "Video on" } else { "Audio only" });
             }
             Request::Theme(name) => {
                 tunebench_core::config::set(store, Key::Theme, &name)?;
@@ -627,6 +640,21 @@ impl Ui {
         self.sync_settings();
     }
 
+    fn upload_picture(&mut self, r: &mut Renderer) {
+        if !self.app.video_on().unwrap_or(true) {
+            if let Some(old) = self.picture.take() {
+                r.remove_texture(old.tex);
+            }
+            return;
+        }
+        let Some(pic) = self.app.player.take_picture() else { return };
+        if let Some(old) = self.picture.take() {
+            r.remove_texture(old.tex);
+        }
+        let size = (pic.width, pic.height);
+        self.picture = Some(ShownPicture { tex: r.create_texture(pic.width, pic.height, &pic.rgba), size });
+    }
+
     fn model(&mut self, r: &mut Renderer) -> Model {
         let a = &self.app;
         let row = |t: &tunebench_core::store::Track, thumb| Row {
@@ -649,6 +677,8 @@ impl Ui {
             },
             duration_ms: n.track.duration_ms,
             from_liked: n.context == tunebench_core::store::Context::Liked,
+            picture: self.picture.as_ref().map(|p| (p.tex, p.size)),
+            video_on: a.video_on().unwrap_or(true),
         });
         let visible = self.visible.clone();
         let shown: Vec<Row> = a
@@ -922,9 +952,15 @@ impl Ui {
         self.run_script(el);
         let Some(mut l) = self.live.take() else { return };
         let (w, h) = (l.config.width as f32, l.config.height as f32);
+        self.upload_picture(&mut l.renderer);
         let model = self.model(&mut l.renderer);
         let (mut p, hits) = self.screen.paint(&mut l.renderer, &self.skin, &model, w, h);
         self.hits = hits;
+        let height = self.hits.picture_area.and_then(|r| tunebench_core::mode::video_area_height((r.w, r.h)));
+        if self.area_height != height {
+            self.area_height = height;
+            self.app.player.set_area_height(height);
+        }
         self.visible = self.hits.rows.iter().map(|(_, i)| *i).min().unwrap_or(0)
             ..self.hits.rows.iter().map(|(_, i)| *i + 1).max().unwrap_or(0);
         if let Some(v) = self.settings.as_mut() {
@@ -1037,6 +1073,8 @@ mod tests {
             cutoff_days: 0,
             outputs: Vec::new(),
             start_error: None,
+            area_height: None,
+            picture: None,
         }
     }
 

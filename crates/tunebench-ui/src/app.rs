@@ -22,9 +22,10 @@ pub enum Action {
     ExportLiked,
     OpenSettings,
     CycleTheme,
+    ToggleVideo,
 }
 
-pub const ALL_ACTIONS: [Action; 18] = [
+pub const ALL_ACTIONS: [Action; 19] = [
     Action::PlayPause,
     Action::Next,
     Action::Previous,
@@ -43,6 +44,7 @@ pub const ALL_ACTIONS: [Action; 18] = [
     Action::ExportLiked,
     Action::OpenSettings,
     Action::CycleTheme,
+    Action::ToggleVideo,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +89,7 @@ pub fn keymap() -> KeyMap<Action> {
         .bind(KeyName::Char('e'), Mode::Any, Action::ExportLiked)
         .bind(KeyName::Char('s'), Mode::Any, Action::OpenSettings)
         .bind(KeyName::Char('t'), Mode::Any, Action::CycleTheme)
+        .bind(KeyName::Char('v'), Mode::Any, Action::ToggleVideo)
 }
 
 pub trait Playback {
@@ -170,8 +173,24 @@ impl<P: Playback> App<P> {
             keymap: keymap(),
         };
         app.player.set_volume(volume);
+        app.player.set_video(app.video_on()?);
         app.reload()?;
         Ok(app)
+    }
+
+    pub fn video_on(&self) -> Result<bool, String> {
+        Ok(tunebench_core::config::get(&self.store, tunebench_core::config::Key::PlayerVideo)? == "true")
+    }
+
+    pub fn set_video(&mut self, on: bool) -> Result<(), String> {
+        tunebench_core::config::set(
+            &self.store,
+            tunebench_core::config::Key::PlayerVideo,
+            if on { "true" } else { "false" },
+        )?;
+        self.player.set_video(on);
+        log::info!("player.video {on}");
+        Ok(())
     }
 
     pub fn reload(&mut self) -> Result<(), String> {
@@ -331,6 +350,11 @@ impl<P: Playback> App<P> {
                     .push(format!("Exported {n} liked {noun} to {}", self.export_to.display()));
                 self.last_export = Some(self.export_to.clone());
             }
+            Action::ToggleVideo => {
+                let on = !self.video_on()?;
+                self.set_video(on)?;
+                self.toasts.push(if on { "Video on" } else { "Audio only" }.into());
+            }
             Action::CycleTheme => {
                 let current = tunebench_core::config::get(&self.store, tunebench_core::config::Key::Theme)?;
                 let next = crate::theme::next(&current);
@@ -424,6 +448,7 @@ mod tests {
         fail_next_load: Option<String>,
         volume: u32,
         preloads: Vec<Option<String>>,
+        video: Vec<bool>,
     }
 
     impl Playback for Fake {
@@ -444,6 +469,9 @@ mod tests {
         }
         fn set_volume(&mut self, v: u32) {
             self.volume = v;
+        }
+        fn set_video(&mut self, on: bool) {
+            self.video.push(on);
         }
         fn position_ms(&self) -> i64 {
             self.position
@@ -498,6 +526,32 @@ mod tests {
 
     fn current(a: &App<Fake>) -> &str {
         &a.now.as_ref().unwrap().track.video_id
+    }
+
+    #[test]
+    fn video_is_on_by_default_and_the_v_key_switches_audio_only_and_back_through_the_store() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        assert!(a.video_on().unwrap());
+        assert_eq!(a.player.video, vec![true]);
+        a.key(KeyName::Char('v'), false, 1).unwrap();
+        assert!(!a.video_on().unwrap());
+        assert_eq!(a.player.video, vec![true, false]);
+        assert_eq!(a.toasts.last().unwrap(), "Audio only");
+        a.key(KeyName::Char('v'), false, 2).unwrap();
+        assert!(a.video_on().unwrap());
+        assert_eq!(a.toasts.last().unwrap(), "Video on");
+    }
+
+    #[test]
+    fn a_playback_notice_becomes_a_toast_and_does_not_skip_the_track() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.player.events.push(PlaybackEvent::Notice("Video unavailable, playing audio only".into()));
+        let before = current(&a).to_string();
+        a.tick(1).unwrap();
+        assert_eq!(a.toasts.last().unwrap(), "Video unavailable, playing audio only");
+        assert_eq!(current(&a), before);
     }
 
     #[test]
@@ -702,6 +756,7 @@ mod tests {
             Action::ExportLiked => 15,
             Action::OpenSettings => 16,
             Action::CycleTheme => 17,
+            Action::ToggleVideo => 18,
         };
         let mut seen: Vec<usize> = ALL_ACTIONS.iter().map(|a| named(*a)).collect();
         seen.sort_unstable();

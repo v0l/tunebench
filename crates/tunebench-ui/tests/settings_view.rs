@@ -39,6 +39,7 @@ fn facts() -> Facts {
         liked: 2,
         import_path: "/tmp/subs.json".into(),
         theme: "cinema".into(),
+        video: true,
     }
 }
 

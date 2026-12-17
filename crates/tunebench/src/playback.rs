@@ -106,10 +106,6 @@ impl<R: Resolver> LuminaPlayback<R> {
         self.timings = timings;
     }
 
-    pub fn wants_video(&self) -> bool {
-        self.video
-    }
-
     fn mode(&self) -> Mode {
         if self.audio_only_for_track {
             Mode::Audio
@@ -442,6 +438,129 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+    use tunebench_core::store::Track;
+    use tunebench_core::ytdlp::Run;
+
+    #[derive(Clone, Default)]
+    struct Recording {
+        modes: Arc<Mutex<Vec<Mode>>>,
+        no_picture: bool,
+        fail_video: bool,
+    }
+
+    impl Resolver for Recording {
+        fn resolve(&self, id: &str, mode: Mode, _: &Deadline) -> Run {
+            self.modes.lock().unwrap().push(mode);
+            if mode.is_video() && self.fail_video {
+                return Run { result: Err(ResolveError::Bad("no video format".into())), took: Duration::ZERO };
+            }
+            Run {
+                result: Ok(Resolved {
+                    video_id: id.into(),
+                    url: "/nonexistent/none.m3u8".into(),
+                    duration: Some(Duration::from_secs(60)),
+                    uploader: None,
+                    channel_id: None,
+                    format_id: None,
+                    container: None,
+                    codec: None,
+                    bitrate_kbps: None,
+                    sample_rate: None,
+                    channels: None,
+                    headers: vec![],
+                    expires_ms: None,
+                    picture: mode.is_video() && !self.no_picture,
+                }),
+                took: Duration::ZERO,
+            }
+        }
+    }
+
+    fn track() -> Track {
+        Track {
+            video_id: "v1".into(),
+            channel_id: "c".into(),
+            title: "t".into(),
+            author: "a".into(),
+            published_ms: 0,
+            thumbnail: None,
+            duration_ms: None,
+            listened_ms: None,
+            liked_ms: None,
+            unavailable: None,
+        }
+    }
+
+    fn timings() -> Timings {
+        Timings { resolve: Deadline::from_history(&[]), first_sound: Deadline::from_history(&[]) }
+    }
+
+    fn settle(p: &mut LuminaPlayback<Recording>) -> Vec<PlaybackEvent> {
+        let mut all = Vec::new();
+        for _ in 0..200 {
+            all.extend(p.poll());
+            if p.pending.is_none() && p.opened_with.len() + all.len() > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        all
+    }
+
+    #[test]
+    fn the_first_resolve_asks_for_video_by_default_and_audio_when_the_switch_is_off() {
+        let r = Recording::default();
+        let mut p = LuminaPlayback::with_resolver(timings(), r.clone());
+        p.set_area_height(Some(450));
+        p.load(&track(), 0).unwrap();
+        settle(&mut p);
+        assert_eq!(r.modes.lock().unwrap()[0], Mode::Video { height: Some(450) });
+        let r = Recording::default();
+        let mut p = LuminaPlayback::with_resolver(timings(), r.clone());
+        p.set_video(false);
+        p.load(&track(), 0).unwrap();
+        settle(&mut p);
+        assert_eq!(r.modes.lock().unwrap()[0], Mode::Audio);
+    }
+
+    #[test]
+    fn a_track_with_no_video_format_falls_back_to_audio_with_a_notice_and_is_not_failed() {
+        for r in [
+            Recording { no_picture: true, ..Recording::default() },
+            Recording { fail_video: true, ..Recording::default() },
+        ] {
+            let mut p = LuminaPlayback::with_resolver(timings(), r.clone());
+            p.load(&track(), 0).unwrap();
+            let mut events = Vec::new();
+            for _ in 0..200 {
+                events.extend(p.poll());
+                if r.modes.lock().unwrap().len() >= 2 && p.pending.is_none() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(events.contains(&PlaybackEvent::Notice("Video unavailable, playing audio only".into())), "{events:?}");
+            assert!(!events.iter().any(|e| matches!(e, PlaybackEvent::Failed { unavailable: true, .. })));
+            let modes = r.modes.lock().unwrap().clone();
+            assert!(modes[0].is_video() && modes[1] == Mode::Audio, "{modes:?}");
+        }
+    }
+
+    #[test]
+    fn switching_mode_during_playback_resolves_the_other_mode_from_the_current_position() {
+        let r = Recording::default();
+        let mut p = LuminaPlayback::with_resolver(timings(), r.clone());
+        p.load(&track(), 0).unwrap();
+        settle(&mut p);
+        p.position_ms = 42_000;
+        p.set_video(false);
+        assert_eq!(p.pending.as_ref().map(|x| x.from_ms), Some(42_000));
+        assert_eq!(p.pending.as_ref().map(|x| x.mode), Some(Mode::Audio));
+        settle(&mut p);
+        let modes = r.modes.lock().unwrap().clone();
+        assert!(modes[0].is_video() && modes.last() == Some(&Mode::Audio), "{modes:?}");
+    }
 
     #[test]
     fn a_stall_after_progress_earns_a_fresh_reopen_but_a_stall_where_it_reopened_does_not() {

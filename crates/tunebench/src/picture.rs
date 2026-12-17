@@ -114,7 +114,7 @@ mod tests {
     fn nv12_reads_interleaved_chroma_and_respects_stride() {
         let mut uv = vec![0u8; 8 * 2];
         for i in 0..4 {
-            uv[i * 2] = 128;
+            uv[i * 2] = 90;
             uv[i * 2 + 1] = 240;
         }
         let y = Plane { data: vec![81; 8 * 4], stride: 8 };
