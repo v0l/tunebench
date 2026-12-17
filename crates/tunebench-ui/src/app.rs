@@ -97,6 +97,7 @@ pub trait Playback {
     fn set_volume(&mut self, percent: u32);
     fn position_ms(&self) -> i64;
     fn poll(&mut self) -> Vec<PlaybackEvent>;
+    fn preload(&mut self, _next: Option<&str>) {}
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -132,6 +133,7 @@ pub struct App<P: Playback> {
     pub export_to: std::path::PathBuf,
     pub last_export: Option<std::path::PathBuf>,
     loaded: Option<String>,
+    preload_stale: bool,
     keymap: KeyMap<Action>,
 }
 
@@ -151,6 +153,7 @@ impl<P: Playback> App<P> {
             export_to: std::env::temp_dir().join(EXPORT_FILE),
             last_export: None,
             loaded: None,
+            preload_stale: true,
             keymap: keymap(),
         };
         app.player.set_volume(volume);
@@ -164,6 +167,7 @@ impl<P: Playback> App<P> {
         self.liked = self.store.liked()?;
         let len = self.list().len();
         self.cursor = self.cursor.min(len.saturating_sub(1));
+        self.preload_stale = true;
         Ok(())
     }
 
@@ -342,6 +346,16 @@ impl<P: Playback> App<P> {
     }
 
     pub fn tick(&mut self, now_ms: i64) -> Result<(), String> {
+        let result = self.handle_playback_events(now_ms);
+        if self.preload_stale {
+            self.preload_stale = false;
+            let next = self.store.next_after_current()?;
+            self.player.preload(next.as_deref());
+        }
+        result
+    }
+
+    fn handle_playback_events(&mut self, now_ms: i64) -> Result<(), String> {
         for ev in self.player.poll() {
             match ev {
                 PlaybackEvent::Started => {}
@@ -395,6 +409,7 @@ mod tests {
         events: Vec<PlaybackEvent>,
         fail_next_load: Option<String>,
         volume: u32,
+        preloads: Vec<Option<String>>,
     }
 
     impl Playback for Fake {
@@ -421,6 +436,9 @@ mod tests {
         }
         fn poll(&mut self) -> Vec<PlaybackEvent> {
             std::mem::take(&mut self.events)
+        }
+        fn preload(&mut self, next: Option<&str>) {
+            self.preloads.push(next.map(str::to_string));
         }
     }
 
@@ -466,6 +484,36 @@ mod tests {
 
     fn current(a: &App<Fake>) -> &str {
         &a.now.as_ref().unwrap().track.video_id
+    }
+
+    #[test]
+    fn the_next_track_is_offered_for_preload_without_being_marked_heard() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.tick(0).unwrap();
+        assert_eq!(a.player.preloads.last(), Some(&Some("v2".to_string())));
+        assert_eq!(a.store.track("v2").unwrap().unwrap().listened_ms, None);
+        a.act(Action::Like, 5).unwrap();
+        a.tick(6).unwrap();
+        assert_eq!(a.player.preloads.last(), Some(&Some("v2".to_string())));
+        a.act(Action::Next, 7).unwrap();
+        a.tick(8).unwrap();
+        assert_eq!(a.player.preloads.last(), Some(&Some("v3".to_string())));
+        assert_eq!(a.store.track("v2").unwrap().unwrap().listened_ms, None);
+    }
+
+    #[test]
+    fn a_preload_then_a_restart_leaves_the_track_unheard() {
+        let d = tempfile::tempdir().unwrap();
+        {
+            let mut a = app(d.path());
+            a.tick(0).unwrap();
+            assert_eq!(a.player.preloads.last(), Some(&Some("v2".to_string())));
+        }
+        let a = App::new(Store::open(&d.path().join("t.db")).unwrap(), Fake::default(), 80).unwrap();
+        assert_eq!(current(&a), "v1");
+        assert_eq!(a.store.track("v2").unwrap().unwrap().listened_ms, None);
+        assert_eq!(a.store.track("v1").unwrap().unwrap().listened_ms, None);
     }
 
     #[test]

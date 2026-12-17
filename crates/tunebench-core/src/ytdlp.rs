@@ -66,13 +66,15 @@ pub fn program() -> String {
         .unwrap_or_else(|| PROGRAM.into())
 }
 
+pub const FORMAT: &str = "bestaudio[acodec=opus]/bestaudio";
+
 pub fn args(video_id: &str) -> Vec<String> {
     [
         "--no-warnings",
         "--no-playlist",
         "--ignore-config",
         "-f",
-        "bestaudio",
+        FORMAT,
         "--print",
         "%(.{id,url,duration,uploader,channel_id,format_id,ext,acodec,abr,asr,audio_channels,http_headers})j",
         "--",
@@ -181,11 +183,10 @@ pub fn classify(stderr: &str, code: Option<i32>) -> ResolveError {
 }
 
 fn query_param(url: &str, key: &str) -> Option<String> {
-    url.split_once('?')?
-        .1
-        .split('&')
-        .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
-        .map(str::to_string)
+    url::Url::parse(url)
+        .ok()?
+        .query_pairs()
+        .find_map(|(k, v)| (k == key).then(|| v.into_owned()))
 }
 
 pub fn parse(video_id: &str, stdout: &str) -> Result<Resolved, ResolveError> {
@@ -241,6 +242,27 @@ mod tests {
     use super::*;
 
     const OUT: &str = r#"{"id": "vid00000001", "url": "https://example.invalid/videoplayback?expire=1797439163&itag=251&source=youtube", "duration": 296, "uploader": "Made Up Beats", "channel_id": "UCaaaaaaaaaaaaaaaaaaaaaa", "format_id": "251", "ext": "webm", "acodec": "opus", "abr": 129.4, "asr": 48000, "audio_channels": 2, "http_headers": {"User-Agent": "UA", "Accept": "*/*"}}"#;
+
+    #[test]
+    fn opus_is_asked_for_first_and_any_best_audio_is_the_fallback() {
+        let a = args("x");
+        let f = a.iter().position(|x| x == "-f").unwrap();
+        let (first, fallback) = a[f + 1].split_once('/').unwrap();
+        assert_eq!(first, "bestaudio[acodec=opus]");
+        assert_eq!(fallback, "bestaudio");
+    }
+
+    #[test]
+    fn the_expiry_is_read_from_the_query_whatever_its_position() {
+        let r = parse(
+            "x",
+            r#"{"id":"x","url":"https://e.invalid/v?a=1&expire=1797439163&b=2"}"#,
+        )
+        .unwrap();
+        assert_eq!(r.expires_ms, Some(1_797_439_163_000));
+        let r = parse("x", r#"{"id":"x","url":"https://e.invalid/v?noexpire=5"}"#).unwrap();
+        assert_eq!(r.expires_ms, None);
+    }
 
     #[test]
     fn a_refused_open_is_told_apart_from_other_player_errors() {

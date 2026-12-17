@@ -1,6 +1,7 @@
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use tunebench_core::preload::{Preloader, YtDlp};
 use tunebench_core::progress::Progress;
 use tunebench_core::store::Track;
 use tunebench_core::timing::Deadline;
@@ -46,6 +47,7 @@ pub struct LuminaPlayback {
     timings: Timings,
     start_span: Option<tunebench_core::span::Span>,
     playing: Option<Playing>,
+    preloader: Preloader<YtDlp>,
 }
 
 struct Playing {
@@ -73,6 +75,7 @@ impl LuminaPlayback {
             timings,
             start_span: None,
             playing: None,
+            preloader: Preloader::new(YtDlp),
         }
     }
 
@@ -81,12 +84,13 @@ impl LuminaPlayback {
     }
 
     fn resolve(&mut self, video_id: String, from_ms: i64, attempt: u32) {
-        let (tx, rx) = channel();
         let deadline = self.timings.resolve.clone();
-        let id = video_id.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(ytdlp::resolve(&id, &deadline));
-        });
+        let (rx, preloaded) = self
+            .preloader
+            .acquire(&video_id, &deadline, tunebench_core::now_ms());
+        if preloaded {
+            log::info!("resolve {video_id}: preloaded, no wait");
+        }
         self.pending = Some(Pending {
             video_id,
             from_ms,
@@ -163,11 +167,19 @@ impl Playback for LuminaPlayback {
         }
     }
 
+    fn preload(&mut self, next: Option<&str>) {
+        self.preloader.want(next);
+    }
+
     fn position_ms(&self) -> i64 {
         self.position_ms
     }
 
     fn poll(&mut self) -> Vec<PlaybackEvent> {
+        if self.playing.is_some() {
+            let deadline = self.timings.resolve.clone();
+            self.preloader.poll(&deadline);
+        }
         if let Some(pending) = self.pending.as_ref()
             && let Ok(run) = pending.rx.try_recv()
         {

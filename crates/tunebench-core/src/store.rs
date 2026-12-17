@@ -459,6 +459,19 @@ impl Store {
         }))
     }
 
+    pub fn next_after_current(&self) -> Result<Option<String>> {
+        let Some(id) = self
+            .conn
+            .query_row("SELECT video_id FROM player WHERE id = 1", [], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .map_err(err)?
+        else {
+            return Ok(None);
+        };
+        next_target(&self.conn, &id).map(|(n, _)| n).map_err(err)
+    }
+
     pub fn resume_or_head(&self) -> Result<Option<NowPlaying>> {
         if let Some(np) = self.now_playing()? {
             return Ok(Some(np));
@@ -724,7 +737,7 @@ impl Store {
     }
 }
 
-fn player_row(tx: &Transaction) -> rusqlite::Result<(Option<String>, Context, Option<i64>)> {
+fn player_row(tx: &rusqlite::Connection) -> rusqlite::Result<(Option<String>, Context, Option<i64>)> {
     tx.query_row(
         "SELECT video_id, context, anchor FROM player WHERE id = 1",
         [],
@@ -757,19 +770,28 @@ fn set_current(
 }
 
 fn advance_from(tx: &Transaction, video_id: &str) -> rusqlite::Result<()> {
-    let (current, context, anchor) = player_row(tx)?;
+    let (current, _, _) = player_row(tx)?;
     if current.as_deref() != Some(video_id) {
         return Ok(());
     }
+    let (next, context) = next_target(tx, video_id)?;
+    set_current(tx, next.as_deref(), context)
+}
+
+fn next_target(
+    conn: &rusqlite::Connection,
+    video_id: &str,
+) -> rusqlite::Result<(Option<String>, Context)> {
+    let (_, context, anchor) = player_row(conn)?;
     let within: Option<String> = match (context, anchor) {
-        (Context::Liked, Some(a)) => tx
+        (Context::Liked, Some(a)) => conn
             .query_row(
                 "SELECT video_id FROM tracks WHERE liked_ms < ?1 AND unavailable_ms IS NULL ORDER BY liked_ms DESC LIMIT 1",
                 [a],
                 |r| r.get(0),
             )
             .optional()?,
-        (Context::History, Some(a)) => tx
+        (Context::History, Some(a)) => conn
             .query_row(
                 "SELECT video_id FROM tracks WHERE listened_seq > ?1 AND unavailable_ms IS NULL ORDER BY listened_seq ASC LIMIT 1",
                 [a],
@@ -779,12 +801,12 @@ fn advance_from(tx: &Transaction, video_id: &str) -> rusqlite::Result<()> {
         _ => None,
     };
     if let Some(n) = within {
-        return set_current(tx, Some(&n), context);
+        return Ok((Some(n), context));
     }
-    let head: Option<String> = tx
+    let head: Option<String> = conn
         .query_row(NEXT_UNHEARD, [video_id], |r| r.get(0))
         .optional()?;
-    set_current(tx, head.as_deref(), Context::Queue)
+    Ok((head, Context::Queue))
 }
 
 #[cfg(test)]
