@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
 use crate::config::Key;
-use crate::feed::{Feed, feed_url, parse_feed};
+use crate::feed::{Feed, feed_url, parse_cache_control, parse_feed};
 use crate::refresh::Wait;
-use crate::store::Store;
+use crate::store::{FeedCache, Store};
 use crate::timing::{Deadline, Kind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,18 +30,47 @@ pub fn agent(deadline: &Deadline) -> ureq::Agent {
         .into()
 }
 
-pub fn fetch_feed(agent: &ureq::Agent, channel_id: &str) -> Result<Feed, String> {
+pub enum Fetched {
+    Changed(Feed, FeedCache),
+    Unchanged(Option<Duration>),
+}
+
+fn header(resp: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
+    resp.headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+}
+
+fn horizon(now_ms: i64, max_age: Option<Duration>) -> Option<i64> {
+    max_age.map(|a| now_ms + a.as_millis() as i64)
+}
+
+pub fn fetch_feed(
+    agent: &ureq::Agent,
+    channel_id: &str,
+    cached: &FeedCache,
+) -> Result<Fetched, String> {
     let url = feed_url(channel_id);
-    let mut resp = agent
-        .get(&url)
+    let mut request = agent.get(&url);
+    if let Some(etag) = &cached.etag {
+        request = request.header("If-None-Match", etag);
+    }
+    if let Some(modified) = &cached.last_modified {
+        request = request.header("If-Modified-Since", modified);
+    }
+    let mut resp = request
         .call()
         .map_err(|e| format!("feed request failed: {e}"))?;
     let status = resp.status();
-    let cache_control = resp
-        .headers()
-        .get("cache-control")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
+    let cache_control = header(&resp, "cache-control");
+    if status.as_u16() == 304 {
+        return Ok(Fetched::Unchanged(
+            cache_control.as_deref().and_then(parse_cache_control),
+        ));
+    }
+    let etag = header(&resp, "etag");
+    let last_modified = header(&resp, "last-modified");
     let body = resp
         .body_mut()
         .read_to_string()
@@ -49,20 +78,50 @@ pub fn fetch_feed(agent: &ureq::Agent, channel_id: &str) -> Result<Feed, String>
     if !status.is_success() {
         return Err(format!("feed answered HTTP {}", status.as_u16()));
     }
-    parse_feed(&body, cache_control.as_deref())
+    let feed = parse_feed(&body, cache_control.as_deref())?;
+    let cache = FeedCache {
+        etag,
+        last_modified,
+        fresh_until_ms: horizon(crate::now_ms(), feed.max_age),
+    };
+    Ok(Fetched::Changed(feed, cache))
 }
 
 pub fn refresh_channel(store: &Store, agent: &ureq::Agent, channel_id: &str) -> ChannelRefresh {
     let started = Instant::now();
-    let fetched = fetch_feed(agent, channel_id);
+    let cached = store.feed_cache(channel_id).unwrap_or_default();
+    let now = crate::now_ms();
+    if let Some(left) = cached.fresh_until_ms.filter(|f| *f > now) {
+        log::debug!("feed {channel_id} is fresh for another {} ms, not requested", left - now);
+        return ChannelRefresh {
+            channel_id: channel_id.to_string(),
+            took: started.elapsed(),
+            max_age: Some(Duration::from_millis((left - now) as u64)),
+            result: Ok((0, 0)),
+        };
+    }
+    let fetched = fetch_feed(agent, channel_id, &cached);
     let took = started.elapsed();
     let _ = store.record_timing(Kind::Feed, crate::now_ms(), took, fetched.is_ok());
     match fetched {
-        Ok(feed) => {
+        Ok(Fetched::Changed(feed, cache)) => {
             let max_age = feed.max_age;
             let result = store
                 .apply_feed(channel_id, &feed, crate::now_ms())
+                .and_then(|r| store.set_feed_cache(channel_id, &cache).map(|_| r))
                 .map(|r| (r.new, r.known));
+            ChannelRefresh {
+                channel_id: channel_id.to_string(),
+                took,
+                max_age,
+                result,
+            }
+        }
+        Ok(Fetched::Unchanged(max_age)) => {
+            let now = crate::now_ms();
+            let result = store
+                .note_feed_checked(channel_id, now, horizon(now, max_age))
+                .map(|_| (0, 0));
             ChannelRefresh {
                 channel_id: channel_id.to_string(),
                 took,
