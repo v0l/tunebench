@@ -35,6 +35,7 @@ fn android_main(app: AndroidApp) {
     };
     let _ = APP.set(app.clone());
     unsafe { std::env::set_var(CONFIG_DIR_VAR, &files) };
+    tunebench_core::config::register_volume_range(crate::player::volume_range());
     if let Ok(backend) = std::fs::read_to_string(files.join(BACKEND_FILE)) {
         unsafe { std::env::set_var("WGPU_BACKEND", backend.trim()) };
     }

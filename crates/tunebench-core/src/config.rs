@@ -261,6 +261,13 @@ mod tests {
     }
 
     #[test]
+    fn the_default_volume_is_the_top_of_the_range_the_player_registers() {
+        register_volume_range(0..=100);
+        assert_eq!(Key::Volume.default_value(), volume_range().end().to_string());
+        assert_ne!(Key::Volume.default_value(), "0");
+    }
+
+    #[test]
     fn every_key_has_a_name_a_description_and_a_valid_default() {
         for k in ALL {
             assert_eq!(Key::parse(k.name()), Ok(k));
