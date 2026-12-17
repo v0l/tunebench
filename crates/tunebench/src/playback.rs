@@ -299,7 +299,7 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                         });
                     }
                 }
-                Err(e) if mode.is_video() => {
+                Err(e) if mode.is_video() && !matches!(e, ResolveError::Off(_)) => {
                     self.fall_back_to_audio(video_id, from_ms, &e.to_string());
                     return std::mem::take(&mut self.events);
                 }
@@ -549,6 +549,27 @@ mod tests {
             let modes = r.modes.lock().unwrap().clone();
             assert!(modes[0].is_video() && modes[1] == Mode::Audio, "{modes:?}");
         }
+    }
+
+    #[test]
+    fn a_build_with_playback_off_fails_the_track_without_a_video_fallback_notice() {
+        let mut p = LuminaPlayback::with_resolver(timings(), tunebench_core::preload::PlaybackOff);
+        p.load(&track(), 0).unwrap();
+        let mut events = Vec::new();
+        for _ in 0..200 {
+            events.extend(p.poll());
+            if events.iter().any(|e| matches!(e, PlaybackEvent::Failed { .. })) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            events,
+            [PlaybackEvent::Failed {
+                unavailable: false,
+                reason: tunebench_core::preload::PLAYBACK_OFF.into()
+            }]
+        );
     }
 
     #[test]
