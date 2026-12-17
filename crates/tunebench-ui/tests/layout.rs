@@ -257,3 +257,79 @@ fn the_last_row_reaches_the_anchor_line_and_a_long_queue_builds_only_the_rows_a_
     assert!(last.y > list_top + last.h * 2.0, "the last row stops at the top of the list");
     assert!(last.bottom() < h, "the last row is cut off");
 }
+
+fn playing(skin: &Skin) -> (Renderer, Screen, Model) {
+    (renderer(), Screen::new(skin), model(View::Playing, 8, true))
+}
+
+#[test]
+fn the_volume_slider_is_a_touch_target_inside_the_window_clear_of_every_button_in_every_theme() {
+    let mut r = renderer();
+    for name in tunebench_ui::theme::PRESETS {
+        let skin = Skin::new(tunebench_ui::theme::look_for(name).theme);
+        for (w, h) in SIZES.into_iter().chain([(1280.0, 800.0), (390.0, 844.0)]) {
+            let mut screen = Screen::new(&skin);
+            let (_, hits) = screen.paint(&mut r, &skin, &model(View::Playing, 8, true), w, h);
+            let hit = screen.volume_hit().unwrap_or_else(|| panic!("{name} {w}x{h}: no slider"));
+            let min = scale_for(w, h).px(MIN_TOUCH_DP) - 0.5;
+            assert!(hit.h >= min, "{name} {w}x{h}: slider {hit:?} under {min} px");
+            assert!(
+                hit.x >= 0.0 && hit.y >= 0.0 && hit.right() <= w + 0.5 && hit.bottom() <= h + 0.5,
+                "{name} {w}x{h}: {hit:?} leaves the window"
+            );
+            for (b, a) in &hits.buttons {
+                if *a != Action::ToggleMute {
+                    assert!(!b.intersects(&hit), "{name} {w}x{h}: {a:?} overlaps the slider");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn dragging_the_slider_and_the_wheel_over_it_report_values_inside_its_range() {
+    let skin = Skin::new(Theme::cinema());
+    for (w, h) in [(1280.0, 800.0), (390.0, 844.0)] {
+        let (mut r, mut screen, m) = playing(&skin);
+        screen.paint(&mut r, &skin, &m, w, h);
+        let hit = screen.volume_hit().unwrap();
+        let y = hit.y + hit.h * 0.5;
+        screen.pointer(PointerEvent::Move(Point { x: hit.x + 4.0, y }));
+        screen.pointer(PointerEvent::Down(Point { x: hit.x + hit.w * 0.3, y }, Pointer::Mouse));
+        let first = screen.take_volume().expect("press sets a value");
+        screen.pointer(PointerEvent::Move(Point { x: hit.x + hit.w * 0.5, y }));
+        screen.pointer(PointerEvent::Move(Point { x: hit.x + hit.w * 0.9, y }));
+        let dragged = screen.take_volume().expect("drag sets a value");
+        assert!(dragged > first, "{w}x{h}: {dragged} after {first}");
+        screen.pointer(PointerEvent::Up(Point { x: hit.x + hit.w * 0.9, y }));
+        for _ in 0..30 {
+            screen.pointer(PointerEvent::Wheel { dx: 0.0, dy: 1.0, lines: true });
+        }
+        let top = screen.take_volume();
+        assert!(top.is_none_or(|v| v <= m.volume.max), "{w}x{h}: wheel left the range");
+    }
+}
+
+#[test]
+fn volume_stills() {
+    let Ok(dir) = std::env::var("TB_STILLS") else { return };
+    for name in ["cinema", "compact"] {
+        let skin = Skin::new(tunebench_ui::theme::look_for(name).theme);
+        for (w, h) in [(1280.0, 800.0), (390.0, 844.0)] {
+            let (mut r, mut screen, m) = playing(&skin);
+            screen.paint(&mut r, &skin, &m, w, h);
+            let hit = screen.volume_hit().unwrap();
+            let at = Point { x: hit.x + hit.w * 0.4, y: hit.y + hit.h * 0.5 };
+            screen.pointer(PointerEvent::Move(at));
+            screen.pointer(PointerEvent::Down(at, Pointer::Mouse));
+            for _ in 0..30 {
+                screen.step(1.0 / 60.0);
+            }
+            let (p, _) = screen.paint(&mut r, &skin, &m, w, h);
+            r.render(&p).unwrap();
+            let (pw, ph, rgba) = r.read_rgba().unwrap();
+            let file = format!("volume_{name}_{w}x{h}.png");
+            glass_bench::render::image_out::write_png(&std::path::Path::new(&dir).join(file), pw, ph, &rgba).unwrap();
+        }
+    }
+}

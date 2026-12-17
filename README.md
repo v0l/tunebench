@@ -21,7 +21,7 @@ tunebench refresh
 tunebench
 ```
 
-Keys: Space play or pause, N or Right next (marks the track heard), P or Left previous, L like, Up and Down move the list cursor, Enter play the chosen row, Q queue, K liked, U unlike the chosen liked track, E export the Liked list to `liked.txt` beside the database, S settings, T next theme, Esc back, comma and full stop seek, minus and equals volume. `tunebench --help` lists the headless checks.
+Keys: Space play or pause, N or Right next (marks the track heard), P or Left previous, L like, Up and Down move the list cursor, Enter play the chosen row, Q queue, K liked, U unlike the chosen liked track, E export the Liked list to `liked.txt` beside the database, S settings, T next theme, Esc back, comma and full stop seek, minus and equals volume, M mute. `tunebench --help` lists the headless checks.
 
 Settings has the channel list with a search box and a switch per channel, Import (reads the file last given to `tunebench import`, or `subscriptions.json`, `.csv` or `.opml` in the data folder), Refresh now, mark everything older than a date as heard, retry unavailable tracks, the audio output, and Appearance with the theme picker (cinema, flat, neon, daylight or compact; compact shrinks rows, padding and rounding, not just colours). The chosen theme survives restarts and is stored as `theme`. The wait between refreshes follows the measured upload rate; with no uploads seen yet it is `refresh_interval_minutes` (default 15, the feeds' own `Cache-Control: max-age`), and the length of the last refresh only keeps a slow one from overlapping. A store with no channels switched on never refreshes: it says so and waits for an import or a switch.
 

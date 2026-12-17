@@ -253,6 +253,11 @@ impl Screen {
         out
     }
 
+    pub fn volume_hit(&self) -> Option<Rect> {
+        let f = self.factor;
+        self.volume_layout.map(|l| Rect::new(l.hit.x * f, l.hit.y * f, l.hit.w * f, l.hit.h * f))
+    }
+
     pub fn take_volume(&mut self) -> Option<u32> {
         self.volume_pending.take()
     }
