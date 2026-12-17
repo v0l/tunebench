@@ -24,8 +24,14 @@ pub struct Feed {
 pub const FEED_URL: &str = "https://www.youtube.com/feeds/videos.xml?channel_id=";
 pub const WATCH_URL: &str = "https://www.youtube.com/watch?v=";
 
+pub const FEED_URL_VAR: &str = "TUNEBENCH_FEED_URL";
+
 pub fn feed_url(channel_id: &str) -> String {
-    format!("{FEED_URL}{channel_id}")
+    let base = std::env::var(FEED_URL_VAR)
+        .ok()
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| FEED_URL.into());
+    format!("{base}{channel_id}")
 }
 
 pub fn watch_url(video_id: &str) -> String {

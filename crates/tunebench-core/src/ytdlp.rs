@@ -93,11 +93,22 @@ pub fn args(video_id: &str, mode: Mode) -> Vec<String> {
 }
 
 pub fn version() -> Result<String, ResolveError> {
+    static VERSION: std::sync::OnceLock<Result<String, ResolveError>> = std::sync::OnceLock::new();
+    VERSION.get_or_init(probe_version).clone()
+}
+
+fn probe_version() -> Result<String, ResolveError> {
+    let span = crate::span::Span::start(format!("{PROGRAM} version probe"));
     let out = Command::new(program())
         .arg("--version")
         .output()
-        .map_err(|e| ResolveError::Missing(e.to_string()))?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .map_err(|e| ResolveError::Missing(e.to_string()));
+    let version = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    match &version {
+        Ok(v) => span.ok(&format!("{} {v}", program())),
+        Err(e) => span.fail(&e.to_string()),
+    }
+    version
 }
 
 pub struct Run {
@@ -106,6 +117,7 @@ pub struct Run {
 }
 
 pub fn resolve(video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
+    let _ = version();
     resolve_with(&program(), video_id, mode, deadline)
 }
 
