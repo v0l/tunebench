@@ -421,6 +421,7 @@ impl Ui {
         let pointer = self.live.is_some();
         self.skin = Skin::new(look.theme).with_pointer(pointer);
         self.screen = Screen::new(&self.skin);
+        self.screen.poke_hints();
         log::info!("theme applied: {name}");
     }
 
@@ -543,6 +544,7 @@ impl Ui {
     }
 
     fn key(&mut self, k: KeyName, repeat: bool) {
+        self.screen.poke_hints();
         if self.settings.is_some() {
             if k == KeyName::Char('t') && !self.settings.as_ref().unwrap().typing() {
                 self.cycle_theme();
@@ -573,6 +575,7 @@ impl Ui {
     }
 
     fn pointer(&mut self, ev: PointerEvent) -> Vec<Gesture> {
+        self.screen.poke_hints();
         if self.settings.is_some() {
             return Vec::new();
         }

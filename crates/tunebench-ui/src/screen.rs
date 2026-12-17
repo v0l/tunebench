@@ -170,7 +170,11 @@ pub struct Screen {
     toasts: ToastStack,
     tabs: SegmentedState,
     skin: Skin,
+    hints_left: f32,
 }
+
+pub const HINTS_SHOWN_SECONDS: f32 = 4.0;
+pub const HINTS_FADE_SECONDS: f32 = 0.6;
 
 impl Screen {
     pub fn new(s: &Skin) -> Screen {
@@ -180,7 +184,16 @@ impl Screen {
             toasts: ToastStack::new(&s.theme, toast_config()),
             tabs: SegmentedState::new(&s.theme, 3, 0),
             skin: *s,
+            hints_left: HINTS_SHOWN_SECONDS,
         }
+    }
+
+    pub fn poke_hints(&mut self) {
+        self.hints_left = HINTS_SHOWN_SECONDS;
+    }
+
+    pub fn hints_alpha(&self) -> f32 {
+        (self.hints_left / HINTS_FADE_SECONDS).clamp(0.0, 1.0)
     }
 
     pub fn say(&mut self, text: &str) {
@@ -192,10 +205,14 @@ impl Screen {
         self.tabs.step(dt);
         self.list.ctl.step(dt);
         self.gestures.tick(dt);
+        self.hints_left = (self.hints_left - dt).max(0.0);
     }
 
     pub fn settled(&self) -> bool {
-        self.toasts.is_settled() && self.tabs.is_settled() && !self.list.ctl.is_moving()
+        self.toasts.is_settled()
+            && self.tabs.is_settled()
+            && !self.list.ctl.is_moving()
+            && self.hints_left <= 0.0
     }
 
     pub fn pointer(&mut self, ev: PointerEvent) -> Vec<Gesture> {
@@ -279,7 +296,7 @@ impl Screen {
         let inner = Rect::new(panel.x + g * 0.6, panel.y + g * 0.6, panel.w - g * 1.2, panel.h - g * 1.2);
         let y = list_header(p, r, s, m, inner.x, inner.y, inner.w, hits);
         list(p, s, m, &mut self.list, Rect::new(inner.x, y, inner.w, inner.bottom() - y), false, hits);
-        hints(p, r, s, m, full, full.h - g * 0.5 - hint_reserve(s));
+        hints(p, r, s, m, full, full.h - g * 0.5 - hint_reserve(s), self.hints_alpha());
         let gear = small_button(s);
         let at = Rect::new(full.w - g - gear, full.h - g * 0.5 - gear, gear, gear);
         gear_button(p, s, at, hits);
@@ -622,7 +639,10 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rec
     hits.rows_built = built.len();
 }
 
-fn hints(p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, bottom: f32) {
+fn hints(p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, bottom: f32, alpha: f32) {
+    if alpha <= 0.0 {
+        return;
+    }
     let mut items = vec![
         Hint { key: "Space", label: if m.paused { "play" } else { "pause" } },
         Hint { key: "N", label: "next" },
@@ -641,7 +661,32 @@ fn hints(p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, bot
     }
     let probe = hint_bar_layout(r, s, &items, full, 0.0);
     let l = hint_bar_layout(r, s, &items, full, bottom - probe.bar.h);
-    hint_bar(p, s, &items, &l, 1.0);
+    hint_bar(p, s, &items, &l, alpha);
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::*;
+    use glass_bench::Theme;
+
+    fn screen() -> Screen {
+        Screen::new(&Skin::new(Theme::cinema()))
+    }
+
+    #[test]
+    fn the_key_bar_shows_after_activity_fades_out_and_is_not_drawn_when_idle() {
+        let mut s = screen();
+        assert_eq!(s.hints_alpha(), 1.0);
+        s.step(HINTS_SHOWN_SECONDS - HINTS_FADE_SECONDS * 0.5);
+        let fading = s.hints_alpha();
+        assert!(fading > 0.0 && fading < 1.0, "fading, got {fading}");
+        s.step(HINTS_FADE_SECONDS);
+        assert_eq!(s.hints_alpha(), 0.0);
+        assert!(s.settled());
+        s.poke_hints();
+        assert_eq!(s.hints_alpha(), 1.0);
+        assert!(!s.settled());
+    }
 }
 
 #[cfg(test)]

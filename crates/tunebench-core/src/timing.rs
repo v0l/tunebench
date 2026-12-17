@@ -15,6 +15,8 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
     ("PLAY_NEXT_SECONDS", "seconds the first track plays in play next before it advances, a check length like the other play check flags"),
     ("SEEK_STEP_S", "seek step of the comma and full stop keys, a design choice like a remote's skip button"),
     ("VOLUME_STEP", "volume step of the minus and equals keys in percent, a design choice"),
+    ("HINTS_SHOWN_SECONDS", "seconds the key bar stays after the last key or pointer activity, a design choice like a toast length"),
+    ("HINTS_FADE_SECONDS", "length of the key bar fade out, a design choice like the toast fade"),
     ("DAY_MS", "milliseconds in a day, a unit fact"),
     ("PHONE_CANVAS_DP", "design canvas width of the phone layout in dp, scaled to the window"),
     ("DESIGN_H_DP", "design canvas height of the wide layout in dp, scaled to the window"),
