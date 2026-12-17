@@ -15,7 +15,7 @@ use tunebench_core::store::Store;
 use tunebench_core::timing::Kind;
 use tunebench_core::{import, now_ms};
 use tunebench_ui::app::{Action, App, Playback, View};
-use tunebench_ui::screen::{Hit, Hits, Model, NO_CHANNELS_HINT, Now, Row, Screen};
+use tunebench_ui::screen::{Hit, Hits, Model, NO_CHANNELS_HINT, Now, Row, Screen, VolumeModel};
 use tunebench_ui::settings::{DAY_MS, Facts, Request, cutoff_ms, facts_from};
 use tunebench_ui::theme::look_for;
 use tunebench_ui::settings_view::{Closed, SettingsView};
@@ -180,10 +180,9 @@ fn timings(store: &Store) -> Result<Timings, String> {
 impl Ui {
     pub fn new(script: Vec<Step>) -> Result<Ui, String> {
         let store = Store::open_default()?;
-        let volume = store
-            .setting(Key::Volume.name())?
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(100);
+        let volume = tunebench_core::config::get(&store, Key::Volume)?
+            .parse()
+            .map_err(|e| format!("stored {} is not a number: {e}", Key::Volume.name()))?;
         let thumbs_dir = store
             .path()
             .parent()
@@ -567,7 +566,11 @@ impl Ui {
             }
             return;
         }
-        let r = self.app.key(k, repeat, now_ms()).map(|_| ());
+        let r = match (k, self.screen.volume_focused()) {
+            (KeyName::Up, true) => self.app.act(Action::VolumeUp, now_ms()),
+            (KeyName::Down, true) => self.app.act(Action::VolumeDown, now_ms()),
+            _ => self.app.key(k, repeat, now_ms()).map(|_| ()),
+        };
         self.act(r);
         self.sync_settings();
         if k == KeyName::Char('t') && self.app.view != View::Settings {
@@ -592,11 +595,21 @@ impl Ui {
         if self.settings.is_some() {
             return Vec::new();
         }
-        self.screen.pointer(ev)
+        let out = self.screen.pointer(ev);
+        self.apply_dragged_volume();
+        out
+    }
+
+    fn apply_dragged_volume(&mut self) {
+        if let Some(v) = self.screen.take_volume() {
+            let r = self.app.set_volume(v);
+            self.act(r);
+        }
     }
 
     fn release(&mut self, at: Point) -> bool {
         let gestures = self.screen.pointer(PointerEvent::Up(at));
+        self.apply_dragged_volume();
         self.settings.is_some() || gestures.iter().any(|g| matches!(g, Gesture::Tap(_)))
     }
 
@@ -695,6 +708,13 @@ impl Ui {
             })
             .collect();
         Model {
+            volume: VolumeModel {
+                value: a.volume,
+                min: *a.volume_range().start(),
+                max: *a.volume_range().end(),
+                step: tunebench_ui::app::volume_step(&a.volume_range()),
+                muted: a.muted,
+            },
             view: a.view,
             now,
             rows: shown,
@@ -774,8 +794,7 @@ impl Ui {
 
     fn quit(&mut self) {
         let r = self.app.save_position();
-        let v = self.app.store.set_setting(Key::Volume.name(), &self.app.volume.to_string());
-        if let Err(e) = r.and(v) {
+        if let Err(e) = r {
             log::warn!("{e}");
         }
         log::info!("window closed");

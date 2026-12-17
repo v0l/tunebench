@@ -9,6 +9,14 @@ use tunebench_core::mode::{VariantHeight, pick_variant};
 use crate::picture;
 use tunebench_ui::app::Picture;
 
+pub fn volume_range() -> std::ops::RangeInclusive<u32> {
+    let probe = AudioHandle::new();
+    probe.set_volume(0);
+    let lowest = probe.volume();
+    probe.set_volume(u32::MAX);
+    lowest..=probe.volume()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEvent {
     FirstSound { after: Duration },

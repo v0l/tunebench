@@ -57,6 +57,7 @@ fn logs_session(cmd: &Cmd) -> bool {
 
 fn run(cmd: Cmd) -> Result<(), String> {
     let dir = tunebench_core::paths::config_dir();
+    config::register_volume_range(player::volume_range());
     let store = match cmd {
         Cmd::Version | Cmd::Help | Cmd::Check { .. } => None,
         _ => Some(Store::open_default()?),

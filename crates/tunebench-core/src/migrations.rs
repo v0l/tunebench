@@ -52,4 +52,4 @@ CREATE TABLE refresh_runs (
 ALTER TABLE channels ADD COLUMN feed_etag TEXT;
 ALTER TABLE channels ADD COLUMN feed_last_modified TEXT;
 ALTER TABLE channels ADD COLUMN feed_fresh_until_ms INTEGER;
-"];
+", "UPDATE settings SET key = 'player.volume' WHERE key = 'volume';"];
