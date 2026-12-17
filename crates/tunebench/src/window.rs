@@ -974,6 +974,11 @@ impl Ui {
         self.run_script(el);
         let Some(mut l) = self.live.take() else { return };
         let (w, h) = (l.config.width as f32, l.config.height as f32);
+        #[cfg(target_os = "android")]
+        {
+            let [a, b, c, d] = crate::android::insets_px(w, h);
+            self.screen.set_insets_px(a, b, c, d);
+        }
         self.upload_picture(&mut l.renderer);
         let model = self.model(&mut l.renderer);
         let (mut p, hits) = self.screen.paint(&mut l.renderer, &self.skin, &model, w, h);
@@ -986,6 +991,8 @@ impl Ui {
         self.visible = self.hits.rows.iter().map(|(_, i)| *i).min().unwrap_or(0)
             ..self.hits.rows.iter().map(|(_, i)| *i + 1).max().unwrap_or(0);
         if let Some(v) = self.settings.as_mut() {
+            #[cfg(target_os = "android")]
+            v.set_insets_px(crate::android::insets_px(w, h));
             let closed = v.frame(&mut l.renderer, w, h, dt);
             p = Painter::new(w, h);
             tunebench_ui::screen::backdrop(

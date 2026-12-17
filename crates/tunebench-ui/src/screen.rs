@@ -192,6 +192,7 @@ pub struct Screen {
     tabs: SegmentedState,
     skin: Skin,
     hints_left: f32,
+    insets_px: [f32; 4],
 }
 
 pub const HINTS_SHOWN_SECONDS: f32 = 4.0;
@@ -212,7 +213,12 @@ impl Screen {
             tabs: SegmentedState::new(&s.theme, 3, 0),
             skin: *s,
             hints_left: HINTS_SHOWN_SECONDS,
+            insets_px: [0.0; 4],
         }
+    }
+
+    pub fn set_insets_px(&mut self, left: f32, top: f32, right: f32, bottom: f32) {
+        self.insets_px = [left, top, right, bottom];
     }
 
     pub fn poke_hints(&mut self) {
@@ -370,7 +376,8 @@ impl Screen {
         let mut hits = Hits::default();
         backdrop(&mut p, s, m.now.as_ref().map(|n| &n.row), Rect::new(0.0, 0.0, w, h));
         p.push_scale_about(0.0, 0.0, sc.factor);
-        let full = Rect::new(0.0, 0.0, sc.width_dp, sc.height_dp);
+        let [il, it, ir, ib] = self.insets_px.map(|v| v / sc.factor);
+        let full = Rect::new(il, it, (sc.width_dp - il - ir).max(0.0), (sc.height_dp - it - ib).max(0.0));
         if is_compact(w, h) {
             self.phone(&mut p, r, s, m, full, &mut hits);
         } else {
@@ -439,9 +446,9 @@ impl Screen {
         ];
         let cfg = SegmentedConfig::default();
         let gear = small_button(s);
-        let gear_at = Rect::new(full.w - g - gear, g * 1.5, gear, gear);
-        let tabs_w = gear_at.x - g - s.theme.spacing.pill_gap;
-        let area = Rect::new(g, g * 1.5, tabs_w, 0.0);
+        let gear_at = Rect::new(full.x + full.w - g - gear, full.y + g * 1.5, gear, gear);
+        let tabs_w = gear_at.x - full.x - g - s.theme.spacing.pill_gap;
+        let area = Rect::new(full.x + g, full.y + g * 1.5, tabs_w, 0.0);
         let measured = measure_segments(r, s, &segs, &cfg);
         let mut l = layout_segments(&s.theme.segmented, &measured, area, &cfg);
         let plain = [Segment::new("Now"), Segment::new("Queue"), Segment::new("Liked")];
@@ -463,7 +470,7 @@ impl Screen {
         let gear_at = Rect::new(gear_at.x, l.track.y + (l.track.h - gear) * 0.5, gear, gear);
         gear_button(p, s, gear_at, hits);
         let top = l.track.bottom().max(gear_at.bottom()) + g * 1.5;
-        let body = Rect::new(g, top, full.w - g * 2.0, full.h - top - g);
+        let body = Rect::new(full.x + g, top, full.w - g * 2.0, full.bottom() - top - g);
         if m.view != View::Playing {
             let y = list_header(p, r, s, m, body.x, body.y, body.w, hits);
             list(p, s, m, &mut self.list, Rect::new(body.x, y, body.w, body.bottom() - y), true, hits);
@@ -482,7 +489,7 @@ impl Screen {
         transport(p, s, &t, m.paused, now.row.liked, now.video_on, hits);
         self.volume_row(p, s, m, Rect::new(body.x, t.play.bottom() + g, body.w, 0.0), hits);
         if let Some(next) = m.rows.iter().find(|r| r.title != now.row.title) {
-            let peek = Rect::new(body.x, full.h - g * 3.2, body.w, g * 2.4);
+            let peek = Rect::new(body.x, full.bottom() - g * 3.2, body.w, g * 2.4);
             glass(p, s, peek, peek.h * 0.5, 0.45);
             let t = &s.theme.type_scale;
             text(

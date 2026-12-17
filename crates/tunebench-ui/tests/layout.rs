@@ -96,6 +96,36 @@ fn every_control_fits_the_window_and_is_a_full_touch_target_at_every_size() {
 }
 
 #[test]
+fn the_phone_layout_stays_inside_the_system_bars() {
+    let mut r = renderer();
+    let skin = Skin::new(Theme::cinema());
+    let insets = [12.0, 96.0, 12.0, 72.0];
+    for (w, h) in [(390.0, 844.0), (412.0, 900.0)] {
+        for view in [View::Playing, View::Queue, View::Liked] {
+            let mut screen = Screen::new(&skin);
+            screen.set_insets_px(insets[0], insets[1], insets[2], insets[3]);
+            let (_, hits) = screen.paint(&mut r, &skin, &model(view, 40, true), w, h);
+            let all: Vec<_> = hits
+                .buttons
+                .iter()
+                .map(|(r, _)| *r)
+                .chain(hits.tabs.iter().map(|(r, _)| *r))
+                .collect();
+            assert!(!all.is_empty());
+            for b in &all {
+                assert!(
+                    b.x >= insets[0] - 0.5
+                        && b.y >= insets[1] - 0.5
+                        && b.right() <= w - insets[2] + 0.5
+                        && b.bottom() <= h - insets[3] + 0.5,
+                    "{w}x{h} {view:?}: {b:?} enters a system bar"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn the_wide_layout_shows_the_queue_beside_now_playing_and_the_phone_layout_uses_tabs() {
     let mut r = renderer();
     let skin = Skin::new(Theme::cinema());

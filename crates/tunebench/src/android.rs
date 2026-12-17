@@ -9,6 +9,20 @@ use tunebench_core::paths::CONFIG_DIR_VAR;
 
 pub const BACKEND_FILE: &str = "wgpu_backend";
 
+static APP: std::sync::OnceLock<AndroidApp> = std::sync::OnceLock::new();
+
+pub fn insets_px(w: f32, h: f32) -> [f32; 4] {
+    APP.get().map_or([0.0; 4], |app| {
+        let r = app.content_rect();
+        [
+            r.left.max(0) as f32,
+            r.top.max(0) as f32,
+            (w - r.right as f32).max(0.0),
+            (h - r.bottom as f32).max(0.0),
+        ]
+    })
+}
+
 pub fn files_dir_for(app: &AndroidApp) -> Option<std::path::PathBuf> {
     app.internal_data_path()
 }
@@ -19,6 +33,7 @@ fn android_main(app: AndroidApp) {
         eprintln!("tunebench: android gave no files directory");
         return;
     };
+    let _ = APP.set(app.clone());
     unsafe { std::env::set_var(CONFIG_DIR_VAR, &files) };
     if let Ok(backend) = std::fs::read_to_string(files.join(BACKEND_FILE)) {
         unsafe { std::env::set_var("WGPU_BACKEND", backend.trim()) };

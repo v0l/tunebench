@@ -37,6 +37,7 @@ pub struct SettingsView {
     queue: Vec<Event>,
     facts: Facts,
     focused_once: bool,
+    insets_px: [f32; 4],
 }
 
 impl SettingsView {
@@ -56,6 +57,7 @@ impl SettingsView {
             queue: Vec::new(),
             facts,
             focused_once: false,
+            insets_px: [0.0; 4],
         }
     }
 
@@ -112,8 +114,13 @@ impl SettingsView {
         }
     }
 
+    pub fn set_insets_px(&mut self, insets: [f32; 4]) {
+        self.insets_px = insets;
+    }
+
     pub fn frame(&mut self, r: &mut Renderer, w: f32, h: f32, dt: f32) -> Closed {
         self.ui.scale = scale_for(w, h);
+        self.ui.safe = self.insets_px.map(|v| v / self.ui.scale.factor);
         let wide = layout_for_size(self.ui.scale.width_dp, self.ui.scale.height_dp) == Layout::Columns;
         self.screen.set_columns(wide);
         let events = std::mem::take(&mut self.queue);
