@@ -1,6 +1,6 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::Arc;
 use std::time::Duration;
 
 use crate::mode::Mode;
@@ -41,9 +41,18 @@ impl Resolver for YtDlp {
 
 enum Slot {
     Empty,
-    Flying { video_id: String, rx: Receiver<Run> },
-    Ready { video_id: String, resolved: Box<Resolved>, took: Duration },
-    Failed { video_id: String },
+    Flying {
+        video_id: String,
+        rx: Receiver<Run>,
+    },
+    Ready {
+        video_id: String,
+        resolved: Box<Resolved>,
+        took: Duration,
+    },
+    Failed {
+        video_id: String,
+    },
 }
 
 impl Slot {
@@ -127,7 +136,9 @@ impl<R: Resolver> Preloader<R> {
                 }
             };
         }
-        let Some(id) = self.wanted.clone() else { return };
+        let Some(id) = self.wanted.clone() else {
+            return;
+        };
         if !matches!(self.slot, Slot::Empty) || self.in_flight.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -170,7 +181,12 @@ impl<R: Resolver> Preloader<R> {
         }
     }
 
-    pub fn acquire_as(&mut self, video_id: &str, mode: Mode, deadline: &Deadline) -> (Receiver<Run>, bool) {
+    pub fn acquire_as(
+        &mut self,
+        video_id: &str,
+        mode: Mode,
+        deadline: &Deadline,
+    ) -> (Receiver<Run>, bool) {
         let (tx, rx) = channel();
         let resolver = Arc::clone(&self.resolver);
         let deadline = deadline.clone();
@@ -181,7 +197,12 @@ impl<R: Resolver> Preloader<R> {
         (rx, false)
     }
 
-    pub fn acquire(&mut self, video_id: &str, deadline: &Deadline, now_ms: i64) -> (Receiver<Run>, bool) {
+    pub fn acquire(
+        &mut self,
+        video_id: &str,
+        deadline: &Deadline,
+        now_ms: i64,
+    ) -> (Receiver<Run>, bool) {
         let (tx, rx) = channel();
         if let Some(run) = self.take(video_id, now_ms) {
             let _ = tx.send(run);
@@ -344,7 +365,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         let c = calls(&f);
-        assert!(c.len() <= 2 && c.first().map(String::as_str) == Some("v2"), "{c:?}");
+        assert!(
+            c.len() <= 2 && c.first().map(String::as_str) == Some("v2"),
+            "{c:?}"
+        );
     }
 
     #[test]

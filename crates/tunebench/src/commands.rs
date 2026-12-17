@@ -58,7 +58,10 @@ pub fn log_level(store: &Store, spec: Option<&str>) -> Result<(), String> {
         Some(s) => {
             config::set(store, Key::LogLevel, s)?;
             logging::set_level(s)?;
-            println!("log level: {s} (stored; {} overrides it when set)", logging::LEVEL_VAR);
+            println!(
+                "log level: {s} (stored; {} overrides it when set)",
+                logging::LEVEL_VAR
+            );
         }
         None => {
             let stored = config::get(store, Key::LogLevel)?;
@@ -80,7 +83,12 @@ pub fn config_get(store: &Store, key: Option<&str>) -> Result<(), String> {
         Some(k) => println!("{}", config::get(store, Key::parse(k)?)?),
         None => {
             for k in config::ALL {
-                println!("{} = {:?}  ({})", k.name(), config::get(store, k)?, k.about());
+                println!(
+                    "{} = {:?}  ({})",
+                    k.name(),
+                    config::get(store, k)?,
+                    k.about()
+                );
             }
         }
     }
@@ -128,14 +136,22 @@ pub fn log_stats(dir: &Path, store: &Store) -> Result<(), String> {
         "rotate at: {}",
         plan.rotate_at
             .map(|b| format!("{b} bytes"))
-            .unwrap_or_else(|| format!("not yet, the kept log spans {} s, under {} s", v.span.as_secs(), BURST_WINDOW.as_secs()))
+            .unwrap_or_else(|| format!(
+                "not yet, the kept log spans {} s, under {} s",
+                v.span.as_secs(),
+                BURST_WINDOW.as_secs()
+            ))
     );
     println!(
         "keep files: {} (derived {}, {} {})",
         plan.keep.map(|k| k.to_string()).unwrap_or("all".into()),
-        plan.derived_keep.map(|k| k.to_string()).unwrap_or("none yet".into()),
+        plan.derived_keep
+            .map(|k| k.to_string())
+            .unwrap_or("none yet".into()),
         Key::LogKeepFiles.name(),
-        stored.map(|k: usize| k.to_string()).unwrap_or("not set".into())
+        stored
+            .map(|k: usize| k.to_string())
+            .unwrap_or("not set".into())
     );
     Ok(())
 }
@@ -145,7 +161,8 @@ pub fn log_canary(secret: &str, url: &str) -> Result<(), String> {
     log::info!("canary info: channel {secret} at {url}");
     log::warn!("canary warn: channel {secret} at {url}");
     log::error!("canary error: channel {secret} at {url}");
-    tunebench_core::span::Span::start(format!("canary span {secret}")).fail(&format!("open {url} refused"));
+    tunebench_core::span::Span::start(format!("canary span {secret}"))
+        .fail(&format!("open {url} refused"));
     let inner = std::io::Error::other(format!("{url} for {secret}"));
     let outer = std::io::Error::new(std::io::ErrorKind::NotFound, inner);
     log::error!("canary chain: {}", logging::error_chain(&outer));

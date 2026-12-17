@@ -1,17 +1,16 @@
 use glass_bench::core::gestures::{Gesture, Gestures, PointerEvent};
 use glass_bench::core::input::{Command, Point};
-use glass_bench::core::scroll::{Axis, FocusVia};
-use glass_bench::ui::ScrollController;
 use glass_bench::core::scale::{COMPACT_WIDTH_DP, MIN_TOUCH_DP};
+use glass_bench::core::scroll::{Axis, FocusVia};
 use glass_bench::render::Renderer;
+use glass_bench::ui::ScrollController;
 use glass_bench::ui::{
-    ChipState, ColumnWidth, CoverLayer, Glow, Hint, Icon, ListMetrics, ListView, SeekSpec,
-    Segment, SegmentedConfig, SegmentedState, ThemedText, ToastConfig, ToastStack, chip,
-    chip_ink, cover_image, cover_layers, dimmed_backdrop, fade_to_ink, glass, glowing_backdrop,
-    glyph, hint_bar, hint_bar_layout, icon, layout_segments, layout_toasts_broken, list_view,
-    measure_segments, measure_toasts, message_in, seek_bar, seek_times, segmented_control,
-    themed_text, toast_stack, Glyph, TextMeasure, chip_label, SliderLayout, SliderSpec, SliderState, slider,
-    slider_layout,
+    ChipState, ColumnWidth, CoverLayer, Glow, Glyph, Hint, Icon, ListMetrics, ListView, SeekSpec,
+    Segment, SegmentedConfig, SegmentedState, SliderLayout, SliderSpec, SliderState, TextMeasure,
+    ThemedText, ToastConfig, ToastStack, chip, chip_ink, chip_label, cover_image, cover_layers,
+    dimmed_backdrop, fade_to_ink, glass, glowing_backdrop, glyph, hint_bar, hint_bar_layout, icon,
+    layout_segments, layout_toasts_broken, list_view, measure_segments, measure_toasts, message_in,
+    seek_bar, seek_times, segmented_control, slider, slider_layout, themed_text, toast_stack,
 };
 use glass_bench::{Color, Painter, Rect, Scale, Skin, TextAlign, TextStyle, TextureId};
 
@@ -126,7 +125,10 @@ pub fn waited(published_ms: i64, now_ms: i64) -> String {
     ) else {
         return "this hour".into();
     };
-    if now.checked_sub_months(chrono::Months::new(12)).is_some_and(|year_ago| published < year_ago) {
+    if now
+        .checked_sub_months(chrono::Months::new(12))
+        .is_some_and(|year_ago| published < year_ago)
+    {
         return published.format("%-d %b %Y").to_string();
     }
     let h = (now_ms - published_ms).max(0) / 3_600_000;
@@ -147,7 +149,8 @@ pub struct ListScroll {
 impl ListScroll {
     fn new(s: &Skin) -> ListScroll {
         ListScroll {
-            ctl: ScrollController::new(&s.theme, Axis::Vertical).anchored(s.theme.spacing.scroll_anchor),
+            ctl: ScrollController::new(&s.theme, Axis::Vertical)
+                .anchored(s.theme.spacing.scroll_anchor),
             area: Rect::new(0.0, 0.0, 0.0, 0.0),
             factor: 1.0,
             followed: None,
@@ -157,20 +160,34 @@ impl ListScroll {
     fn sync(&mut self, view: View, cursor: usize, metrics: &ListMetrics, area: Rect) {
         self.area = area;
         let viewport = area.h;
-        let trailing = self.ctl.scroller().config().target.trailing_for(metrics.row_h(), viewport);
+        let trailing = self
+            .ctl
+            .scroller()
+            .config()
+            .target
+            .trailing_for(metrics.row_h(), viewport);
         self.ctl.scroller_mut().set_insets(0.0, trailing);
         self.ctl.set_extent(metrics.content_height(), viewport);
         if self.followed != Some((view, cursor)) {
             self.followed = Some((view, cursor));
-            self.ctl.follow_row(metrics.row_top(cursor), metrics.row_h(), FocusVia::Key);
+            self.ctl
+                .follow_row(metrics.row_top(cursor), metrics.row_h(), FocusVia::Key);
         }
     }
 
     fn gesture(&mut self, g: Gesture) {
         let f = self.factor.max(f32::EPSILON);
         let g = match g {
-            Gesture::Wheel { dx, dy, at } => Gesture::Wheel { dx: dx / f, dy: dy / f, at },
-            Gesture::Drag { dx, dy, at } => Gesture::Drag { dx: dx / f, dy: dy / f, at },
+            Gesture::Wheel { dx, dy, at } => Gesture::Wheel {
+                dx: dx / f,
+                dy: dy / f,
+                at,
+            },
+            Gesture::Drag { dx, dy, at } => Gesture::Drag {
+                dx: dx / f,
+                dy: dy / f,
+                at,
+            },
             other => other,
         };
         let a = self.area;
@@ -264,7 +281,8 @@ impl Screen {
 
     pub fn volume_hit(&self) -> Option<Rect> {
         let f = self.factor;
-        self.volume_layout.map(|l| Rect::new(l.hit.x * f, l.hit.y * f, l.hit.w * f, l.hit.h * f))
+        self.volume_layout
+            .map(|l| Rect::new(l.hit.x * f, l.hit.y * f, l.hit.w * f, l.hit.h * f))
     }
 
     pub fn take_volume(&mut self) -> Option<u32> {
@@ -277,7 +295,10 @@ impl Screen {
 
     fn dp(&self, p: Point) -> Point {
         let f = self.factor.max(f32::EPSILON);
-        Point { x: p.x / f, y: p.y / f }
+        Point {
+            x: p.x / f,
+            y: p.y / f,
+        }
     }
 
     fn volume_apply(&mut self, cmd: Command) {
@@ -288,7 +309,9 @@ impl Screen {
     }
 
     fn volume_gesture(&mut self, g: Gesture) -> bool {
-        let Some(l) = self.volume_layout else { return false };
+        let Some(l) = self.volume_layout else {
+            return false;
+        };
         match g {
             Gesture::Press(p) => {
                 let at = self.dp(p);
@@ -308,7 +331,12 @@ impl Screen {
                 let at = self.dp(at);
                 let over = l.hit.contains(at.x, at.y);
                 if over {
-                    self.volume_apply(Command::Scroll { at, dx: dx / f, dy: dy / f, touch: false });
+                    self.volume_apply(Command::Scroll {
+                        at,
+                        dx: dx / f,
+                        dy: dy / f,
+                        touch: false,
+                    });
                 }
                 over
             }
@@ -321,7 +349,14 @@ impl Screen {
         }
     }
 
-    fn volume_row(&mut self, p: &mut Painter, s: &Skin, m: &Model, at: Rect, hits: &mut Hits) -> f32 {
+    fn volume_row(
+        &mut self,
+        p: &mut Painter,
+        s: &Skin,
+        m: &Model,
+        at: Rect,
+        hits: &mut Hits,
+    ) -> f32 {
         let (x, y, w) = (at.x, at.y, at.w);
         let v = m.volume;
         let spec = SliderSpec::new(v.min as f32, v.max as f32, v.step as f32);
@@ -337,9 +372,20 @@ impl Screen {
         let area = Rect::new(mute.right() + gap, y, (w - small - gap).max(small), small);
         let l = slider_layout(&s.theme.slider, area);
         self.volume_layout = Some(l);
-        let state = if v.muted { ChipState::Open } else { ChipState::Rest };
+        let state = if v.muted {
+            ChipState::Open
+        } else {
+            ChipState::Rest
+        };
         chip(p, s, mute, state, s.theme.accent);
-        icon(p, mute, if v.muted { Icon::Muted } else { Icon::Volume }, "", s.theme.type_scale.bold, chip_ink(s, state));
+        icon(
+            p,
+            mute,
+            if v.muted { Icon::Muted } else { Icon::Volume },
+            "",
+            s.theme.type_scale.bold,
+            chip_ink(s, state),
+        );
         hits.buttons.push((mute, Action::ToggleMute));
         let shown = self.volume.is_dragging() || self.volume_hover || self.volume_focus;
         let label = match (shown, v.muted) {
@@ -347,7 +393,14 @@ impl Screen {
             (true, true) => "Muted".to_string(),
             (true, false) => format!("{}%", self.volume.value().round() as u32),
         };
-        slider(p, s, &l, &self.volume, if self.volume_focus { 1.0 } else { 0.0 }, &label);
+        slider(
+            p,
+            s,
+            &l,
+            &self.volume,
+            if self.volume_focus { 1.0 } else { 0.0 },
+            &label,
+        );
         mute.bottom().max(l.hit.bottom())
     }
 
@@ -374,10 +427,20 @@ impl Screen {
         self.volume_layout = None;
         let mut p = Painter::new(w, h);
         let mut hits = Hits::default();
-        backdrop(&mut p, s, m.now.as_ref().map(|n| &n.row), Rect::new(0.0, 0.0, w, h));
+        backdrop(
+            &mut p,
+            s,
+            m.now.as_ref().map(|n| &n.row),
+            Rect::new(0.0, 0.0, w, h),
+        );
         p.push_scale_about(0.0, 0.0, sc.factor);
         let [il, it, ir, ib] = self.insets_px.map(|v| v / sc.factor);
-        let full = Rect::new(il, it, (sc.width_dp - il - ir).max(0.0), (sc.height_dp - it - ib).max(0.0));
+        let full = Rect::new(
+            il,
+            it,
+            (sc.width_dp - il - ir).max(0.0),
+            (sc.height_dp - it - ib).max(0.0),
+        );
         if is_compact(w, h) {
             self.phone(&mut p, r, s, m, full, &mut hits);
         } else {
@@ -407,7 +470,15 @@ impl Screen {
         p.pop_transform();
     }
 
-    fn wide(&mut self, p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, hits: &mut Hits) {
+    fn wide(
+        &mut self,
+        p: &mut Painter,
+        r: &mut Renderer,
+        s: &Skin,
+        m: &Model,
+        full: Rect,
+        hits: &mut Hits,
+    ) {
         let g = gap(s) * 1.5;
         let left_w = full.w * 0.42;
         let art_w = left_w - g * 2.0;
@@ -417,7 +488,15 @@ impl Screen {
                 let art_r = Rect::new(g, g * 1.5, art_w, art_w * 9.0 / 16.0);
                 art(p, s, &now.row, art_r, s.theme.radii.card);
                 art_picture(p, s, now, art_r, s.theme.radii.card, hits);
-                let y = now_text(p, s, now, g, art_r.bottom() + g, art_w, s.theme.type_scale.title);
+                let y = now_text(
+                    p,
+                    s,
+                    now,
+                    g,
+                    art_r.bottom() + g,
+                    art_w,
+                    s.theme.type_scale.title,
+                );
                 let y = seek(p, s, now, g, y + g, art_w) + g;
                 let t = transport_rects(s, g, y, Some(art_w));
                 transport(p, s, &t, m.paused, now.row.liked, now.video_on, hits);
@@ -427,16 +506,45 @@ impl Screen {
         }
         let panel = Rect::new(left_w, g, full.w - left_w - g, list_bottom - g);
         glass(p, s, panel, s.theme.radii.panel * 0.5, 0.45);
-        let inner = Rect::new(panel.x + g * 0.6, panel.y + g * 0.6, panel.w - g * 1.2, panel.h - g * 1.2);
+        let inner = Rect::new(
+            panel.x + g * 0.6,
+            panel.y + g * 0.6,
+            panel.w - g * 1.2,
+            panel.h - g * 1.2,
+        );
         let y = list_header(p, r, s, m, inner.x, inner.y, inner.w, hits);
-        list(p, s, m, &mut self.list, Rect::new(inner.x, y, inner.w, inner.bottom() - y), false, hits);
-        hints(p, r, s, m, full, full.h - g * 0.5 - hint_reserve(s), self.hints_alpha());
+        list(
+            p,
+            s,
+            m,
+            &mut self.list,
+            Rect::new(inner.x, y, inner.w, inner.bottom() - y),
+            false,
+            hits,
+        );
+        hints(
+            p,
+            r,
+            s,
+            m,
+            full,
+            full.h - g * 0.5 - hint_reserve(s),
+            self.hints_alpha(),
+        );
         let gear = small_button(s);
         let at = Rect::new(full.w - g - gear, full.h - g * 0.5 - gear, gear, gear);
         gear_button(p, s, at, hits);
     }
 
-    fn phone(&mut self, p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, hits: &mut Hits) {
+    fn phone(
+        &mut self,
+        p: &mut Painter,
+        r: &mut Renderer,
+        s: &Skin,
+        m: &Model,
+        full: Rect,
+        hits: &mut Hits,
+    ) {
         let g = gap(s);
         let views = [View::Playing, View::Queue, View::Liked];
         let segs = [
@@ -451,7 +559,11 @@ impl Screen {
         let area = Rect::new(full.x + g, full.y + g * 1.5, tabs_w, 0.0);
         let measured = measure_segments(r, s, &segs, &cfg);
         let mut l = layout_segments(&s.theme.segmented, &measured, area, &cfg);
-        let plain = [Segment::new("Now"), Segment::new("Queue"), Segment::new("Liked")];
+        let plain = [
+            Segment::new("Now"),
+            Segment::new("Queue"),
+            Segment::new("Liked"),
+        ];
         let segs: &[Segment] = if l.rows > 1 {
             let measured = measure_segments(r, s, &plain, &cfg);
             l = layout_segments(&s.theme.segmented, &measured, area, &cfg);
@@ -473,7 +585,15 @@ impl Screen {
         let body = Rect::new(full.x + g, top, full.w - g * 2.0, full.bottom() - top - g);
         if m.view != View::Playing {
             let y = list_header(p, r, s, m, body.x, body.y, body.w, hits);
-            list(p, s, m, &mut self.list, Rect::new(body.x, y, body.w, body.bottom() - y), true, hits);
+            list(
+                p,
+                s,
+                m,
+                &mut self.list,
+                Rect::new(body.x, y, body.w, body.bottom() - y),
+                true,
+                hits,
+            );
             return;
         }
         let Some(now) = &m.now else {
@@ -483,11 +603,25 @@ impl Screen {
         let art_r = Rect::new(body.x, body.y, body.w, body.w * 9.0 / 16.0);
         art(p, s, &now.row, art_r, s.theme.radii.panel * 0.5);
         art_picture(p, s, now, art_r, s.theme.radii.panel * 0.5, hits);
-        let y = now_text(p, s, now, body.x, art_r.bottom() + g, body.w, s.theme.type_scale.display * 0.75);
+        let y = now_text(
+            p,
+            s,
+            now,
+            body.x,
+            art_r.bottom() + g,
+            body.w,
+            s.theme.type_scale.display * 0.75,
+        );
         let y = seek(p, s, now, body.x, y + g, body.w) + g * 1.5;
         let t = transport_rects(s, body.x, y, Some(body.w));
         transport(p, s, &t, m.paused, now.row.liked, now.video_on, hits);
-        self.volume_row(p, s, m, Rect::new(body.x, t.play.bottom() + g, body.w, 0.0), hits);
+        self.volume_row(
+            p,
+            s,
+            m,
+            Rect::new(body.x, t.play.bottom() + g, body.w, 0.0),
+            hits,
+        );
         if let Some(next) = m.rows.iter().find(|r| r.title != now.row.title) {
             let peek = Rect::new(body.x, full.bottom() - g * 3.2, body.w, g * 2.4);
             glass(p, s, peek, peek.h * 0.5, 0.45);
@@ -545,7 +679,18 @@ pub fn backdrop(p: &mut Painter, s: &Skin, now: Option<&Row>, full: Rect) {
         }],
     );
     if let Some((tex, size)) = now.and_then(|i| i.thumb) {
-        cover_layers(p, full, &[CoverLayer { tex, size, fade: 1.0 }], (0.5, 0.5), Color::WHITE, 0.9);
+        cover_layers(
+            p,
+            full,
+            &[CoverLayer {
+                tex,
+                size,
+                fade: 1.0,
+            }],
+            (0.5, 0.5),
+            Color::WHITE,
+            0.9,
+        );
         dimmed_backdrop(p, s, full, 1.0, 0.78);
         fade_to_ink(p, s, full, 0.6, 90.0);
     }
@@ -555,7 +700,12 @@ pub fn contain(size: (u32, u32), area: Rect) -> Rect {
     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
     let k = (area.w / w).min(area.h / h);
     let (cw, ch) = (w * k, h * k);
-    Rect::new(area.x + (area.w - cw) * 0.5, area.y + (area.h - ch) * 0.5, cw, ch)
+    Rect::new(
+        area.x + (area.w - cw) * 0.5,
+        area.y + (area.h - ch) * 0.5,
+        cw,
+        ch,
+    )
 }
 
 fn art_picture(p: &mut Painter, s: &Skin, now: &Now, rect: Rect, radius: f32, hits: &mut Hits) {
@@ -563,27 +713,55 @@ fn art_picture(p: &mut Painter, s: &Skin, now: &Now, rect: Rect, radius: f32, hi
         return;
     }
     hits.picture_area = Some(rect);
-    let Some((tex, size)) = now.picture else { return };
+    let Some((tex, size)) = now.picture else {
+        return;
+    };
     p.fill(rect, radius, s.ink(1.0));
-    p.image(tex, contain(size, rect), 0.0, Rect::new(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+    p.image(
+        tex,
+        contain(size, rect),
+        0.0,
+        Rect::new(0.0, 0.0, 1.0, 1.0),
+        Color::WHITE,
+    );
 }
 
 fn art(p: &mut Painter, s: &Skin, row: &Row, rect: Rect, radius: f32) {
     match row.thumb {
         Some((tex, size)) => {
             p.shadow(rect, radius, gap(s), s.ink(0.6), 0.0, gap(s) * 0.3);
-            cover_image(p, CoverLayer { tex, size, fade: 1.0 }, rect, radius, (0.5, 0.5), Color::WHITE, 1.0);
+            cover_image(
+                p,
+                CoverLayer {
+                    tex,
+                    size,
+                    fade: 1.0,
+                },
+                rect,
+                radius,
+                (0.5, 0.5),
+                Color::WHITE,
+                1.0,
+            );
         }
         None => {
             p.fill(rect, radius, s.paper(0.08));
-            icon(p, rect, Icon::Waveform, "", s.theme.type_scale.bold, s.paper(0.4));
+            icon(
+                p,
+                rect,
+                Icon::Waveform,
+                "",
+                s.theme.type_scale.bold,
+                s.paper(0.4),
+            );
         }
     }
 }
 
 pub const NO_CHANNELS_HINT: &str = "No channels yet: import your subscriptions";
 
-pub const EMPTY_HINT: &str = "Import your subscriptions with tunebench import <file>, then they refresh here.";
+pub const EMPTY_HINT: &str =
+    "Import your subscriptions with tunebench import <file>, then they refresh here.";
 
 fn empty(p: &mut Painter, s: &Skin, m: &Model, area: Rect) {
     let hint = m.status.clone().unwrap_or_else(|| EMPTY_HINT.to_string());
@@ -592,7 +770,13 @@ fn empty(p: &mut Painter, s: &Skin, m: &Model, area: Rect) {
 
 fn now_text(p: &mut Painter, s: &Skin, now: &Now, x: f32, y: f32, width: f32, title: f32) -> f32 {
     let t = &s.theme.type_scale;
-    text(p, s, (x, y), &now.row.title, style(title, t.bold, 0.97, width, 2));
+    text(
+        p,
+        s,
+        (x, y),
+        &now.row.title,
+        style(title, t.bold, 0.97, width, 2),
+    );
     let y = y + line_h(s, title) * 2.0 + t.hint * 0.4;
     let from = if now.from_liked {
         format!("{}, from Liked", now.row.channel)
@@ -613,12 +797,31 @@ fn seek(p: &mut Painter, s: &Skin, now: &Now, x: f32, y: f32, w: f32) -> f32 {
         Some(d) if d > 0 => now.position_ms as f32 / d as f32,
         _ => 0.0,
     };
-    seek_bar(p, s, track, &SeekSpec { shown, marks: &[], accent: s.theme.accent, focus: false });
+    seek_bar(
+        p,
+        s,
+        track,
+        &SeekSpec {
+            shown,
+            marks: &[],
+            accent: s.theme.accent,
+            focus: false,
+        },
+    );
     let left = now
         .duration_ms
         .map(|d| format!("-{}", clock(d - now.position_ms)))
         .unwrap_or_default();
-    seek_times(p, s, track, &clock(now.position_ms), &left, t.hint * 0.85, side, gap(s) * 0.4);
+    seek_times(
+        p,
+        s,
+        track,
+        &clock(now.position_ms),
+        &left,
+        t.hint * 0.85,
+        side,
+        gap(s) * 0.4,
+    );
     y + track_h
 }
 
@@ -643,25 +846,52 @@ fn transport_rects(s: &Skin, x: f32, y: f32, centred_in: Option<f32>) -> Transpo
     let next = at(play.right() + g, small);
     let like = at(next.right() + g + gap(s), small);
     let video = at(like.right() + g + gap(s), small);
-    Transport { prev, play, next, like, video }
+    Transport {
+        prev,
+        play,
+        next,
+        like,
+        video,
+    }
 }
 
-fn transport(p: &mut Painter, s: &Skin, t: &Transport, paused: bool, liked: bool, video_on: bool, hits: &mut Hits) {
+fn transport(
+    p: &mut Painter,
+    s: &Skin,
+    t: &Transport,
+    paused: bool,
+    liked: bool,
+    video_on: bool,
+    hits: &mut Hits,
+) {
     let th = &s.theme;
     for (rect, which, state, action) in [
         (t.prev, Icon::Previous, ChipState::Rest, Action::Previous),
-        (t.play, if paused { Icon::Play } else { Icon::Pause }, ChipState::Focus, Action::PlayPause),
+        (
+            t.play,
+            if paused { Icon::Play } else { Icon::Pause },
+            ChipState::Focus,
+            Action::PlayPause,
+        ),
         (t.next, Icon::Next, ChipState::Rest, Action::Next),
         (
             t.like,
             if liked { Icon::Liked } else { Icon::Like },
-            if liked { ChipState::Open } else { ChipState::Rest },
+            if liked {
+                ChipState::Open
+            } else {
+                ChipState::Rest
+            },
             Action::Like,
         ),
         (
             t.video,
             if video_on { Icon::Fit } else { Icon::Waveform },
-            if video_on { ChipState::Rest } else { ChipState::Open },
+            if video_on {
+                ChipState::Rest
+            } else {
+                ChipState::Open
+            },
             Action::ToggleVideo,
         ),
     ] {
@@ -702,15 +932,31 @@ fn list_header(
                 n => format!("{n} tracks, newest like first"),
             },
         ),
-        _ => ("Up next".to_string(), format!("{} unheard, oldest first", m.unheard)),
+        _ => (
+            "Up next".to_string(),
+            format!("{} unheard, oldest first", m.unheard),
+        ),
     };
-    text(p, s, (x, y), &title, style(t.title, t.bold, 0.95, w * 0.5, 1));
+    text(
+        p,
+        s,
+        (x, y),
+        &title,
+        style(t.title, t.bold, 0.95, w * 0.5, 1),
+    );
     themed_text(
         p,
         s,
         (x + w * 0.4, y + (t.title - t.hint) * 0.5),
         &sub,
-        ThemedText { size: t.hint, weight: t.medium, alpha: 0.6, width: w * 0.6, lines: 1, align: TextAlign::Right },
+        ThemedText {
+            size: t.hint,
+            weight: t.medium,
+            alpha: 0.6,
+            width: w * 0.6,
+            lines: 1,
+            align: TextAlign::Right,
+        },
     );
     let mut y = y + line_h(s, t.title) + gap(s) * 0.5;
     if m.view == View::Liked && m.liked > 0 {
@@ -733,7 +979,15 @@ fn list_header(
     y
 }
 
-fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rect, narrow: bool, hits: &mut Hits) {
+fn list(
+    p: &mut Painter,
+    s: &Skin,
+    m: &Model,
+    scroll: &mut ListScroll,
+    area: Rect,
+    narrow: bool,
+    hits: &mut Hits,
+) {
     let th = &s.theme;
     let t = &th.type_scale;
     if m.rows.is_empty() {
@@ -745,7 +999,11 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rec
         return;
     }
     let row_h = line_h(s, t.hint) * 2.0 + th.list.cell_pad * 2.0;
-    let thumb_w = if narrow { row_h - th.list.cell_pad } else { row_h * 16.0 / 9.0 - th.list.cell_pad };
+    let thumb_w = if narrow {
+        row_h - th.list.cell_pad
+    } else {
+        row_h * 16.0 / 9.0 - th.list.cell_pad
+    };
     let cols = [ColumnWidth::Fixed(thumb_w), ColumnWidth::Flex(1.0)];
     let metrics = ListMetrics::new(m.rows.len(), row_h, th.spacing.control_inset, 2);
     scroll.sync(m.view, m.cursor, &metrics, area);
@@ -766,7 +1024,12 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rec
         let flipped = row.focus > 0.5 && th.focus.text_flip > 0.5;
         let colour = |a: f32| if flipped { th.ink.alpha(a) } else { s.txt(a) };
         let c = row.cells[0];
-        let thumb = Rect::new(c.x, row.rect.y + th.list.cell_pad * 0.5, c.w, row.rect.h - th.list.cell_pad);
+        let thumb = Rect::new(
+            c.x,
+            row.rect.y + th.list.cell_pad * 0.5,
+            c.w,
+            row.rect.h - th.list.cell_pad,
+        );
         art(p, s, item, thumb, th.list.row_radius);
         if Some(item.title.as_str()) == now_title {
             p.fill(thumb, th.list.row_radius, s.ink(0.55));
@@ -774,7 +1037,18 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rec
         }
         let cell = row.cells[1];
         let y = row.rect.y + th.list.cell_pad;
-        p.text(cell.x, y, &item.title, TextStyle::new(t.hint, t.medium, colour(if item.unavailable { 0.45 } else { 0.95 })).width(cell.w).lines(1));
+        p.text(
+            cell.x,
+            y,
+            &item.title,
+            TextStyle::new(
+                t.hint,
+                t.medium,
+                colour(if item.unavailable { 0.45 } else { 0.95 }),
+            )
+            .width(cell.w)
+            .lines(1),
+        );
         let mut meta = item.channel.clone();
         if item.liked && m.view != View::Liked {
             meta.push_str(", liked");
@@ -787,38 +1061,80 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rec
             meta = format!("{when}, {meta}");
         }
         let meta_w = if narrow { cell.w } else { cell.w * 0.65 };
-        p.text(cell.x, y + line_h(s, t.hint), &meta, TextStyle::new(t.hint, t.regular, colour(0.6)).width(meta_w).lines(1));
+        p.text(
+            cell.x,
+            y + line_h(s, t.hint),
+            &meta,
+            TextStyle::new(t.hint, t.regular, colour(0.6))
+                .width(meta_w)
+                .lines(1),
+        );
         if !narrow {
             p.text(
                 cell.x,
                 y + line_h(s, t.hint),
                 &when,
-                TextStyle::new(t.hint, t.regular, colour(0.6)).width(cell.w).align(TextAlign::Right).lines(1),
+                TextStyle::new(t.hint, t.regular, colour(0.6))
+                    .width(cell.w)
+                    .align(TextAlign::Right)
+                    .lines(1),
             );
         }
     });
     hits.rows_built = built.len();
 }
 
-fn hints(p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, bottom: f32, alpha: f32) {
+fn hints(
+    p: &mut Painter,
+    r: &mut Renderer,
+    s: &Skin,
+    m: &Model,
+    full: Rect,
+    bottom: f32,
+    alpha: f32,
+) {
     if alpha <= 0.0 {
         return;
     }
     let mut items = vec![
-        Hint { key: "Space", label: if m.paused { "play" } else { "pause" } },
-        Hint { key: "N", label: "next" },
-        Hint { key: "L", label: "like" },
+        Hint {
+            key: "Space",
+            label: if m.paused { "play" } else { "pause" },
+        },
+        Hint {
+            key: "N",
+            label: "next",
+        },
+        Hint {
+            key: "L",
+            label: "like",
+        },
     ];
     match m.view {
         View::Liked => {
-            items.push(Hint { key: "U", label: "unlike" });
-            items.push(Hint { key: "E", label: "export" });
+            items.push(Hint {
+                key: "U",
+                label: "unlike",
+            });
+            items.push(Hint {
+                key: "E",
+                label: "export",
+            });
         }
-        _ => items.push(Hint { key: "K", label: "liked" }),
+        _ => items.push(Hint {
+            key: "K",
+            label: "liked",
+        }),
     }
-    items.push(Hint { key: "S", label: "settings" });
+    items.push(Hint {
+        key: "S",
+        label: "settings",
+    });
     if m.view != View::Playing {
-        items.push(Hint { key: "Esc", label: "back" });
+        items.push(Hint {
+            key: "Esc",
+            label: "back",
+        });
     }
     let probe = hint_bar_layout(r, s, &items, full, 0.0);
     let l = hint_bar_layout(r, s, &items, full, bottom - probe.bar.h);
@@ -856,7 +1172,9 @@ mod waited_tests {
     use chrono::{TimeZone, Utc};
 
     fn ms(y: i32, m: u32, d: u32, h: u32) -> i64 {
-        Utc.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().timestamp_millis()
+        Utc.with_ymd_and_hms(y, m, d, h, 0, 0)
+            .unwrap()
+            .timestamp_millis()
     }
 
     #[test]
@@ -880,10 +1198,22 @@ mod waited_tests {
 
     #[test]
     fn leap_day_boundary() {
-        assert_eq!(waited(ms(2024, 2, 29, 12), ms(2025, 2, 28, 12)), "365 days ago");
-        assert_eq!(waited(ms(2024, 2, 29, 12), ms(2025, 3, 1, 12)), "29 Feb 2024");
-        assert_eq!(waited(ms(2024, 2, 28, 12), ms(2025, 2, 28, 12)), "366 days ago");
-        assert_eq!(waited(ms(2024, 2, 28, 11), ms(2025, 2, 28, 12)), "28 Feb 2024");
+        assert_eq!(
+            waited(ms(2024, 2, 29, 12), ms(2025, 2, 28, 12)),
+            "365 days ago"
+        );
+        assert_eq!(
+            waited(ms(2024, 2, 29, 12), ms(2025, 3, 1, 12)),
+            "29 Feb 2024"
+        );
+        assert_eq!(
+            waited(ms(2024, 2, 28, 12), ms(2025, 2, 28, 12)),
+            "366 days ago"
+        );
+        assert_eq!(
+            waited(ms(2024, 2, 28, 11), ms(2025, 2, 28, 12)),
+            "28 Feb 2024"
+        );
     }
 
     #[test]

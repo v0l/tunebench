@@ -135,7 +135,8 @@ pub enum PlaybackEvent {
 
 pub fn write_atomically(path: &std::path::Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
     let mut part = path.as_os_str().to_owned();
     part.push(".partial");
@@ -191,7 +192,10 @@ impl<P: Playback> App<P> {
     }
 
     pub fn video_on(&self) -> Result<bool, String> {
-        Ok(tunebench_core::config::get(&self.store, tunebench_core::config::Key::PlayerVideo)? == "true")
+        Ok(
+            tunebench_core::config::get(&self.store, tunebench_core::config::Key::PlayerVideo)?
+                == "true",
+        )
     }
 
     pub fn set_video(&mut self, on: bool) -> Result<(), String> {
@@ -220,7 +224,11 @@ impl<P: Playback> App<P> {
     }
 
     pub fn shown_volume(&self) -> u32 {
-        if self.muted { *self.volume_range().start() } else { self.volume }
+        if self.muted {
+            *self.volume_range().start()
+        } else {
+            self.volume
+        }
     }
 
     pub fn set_volume(&mut self, percent: u32) -> Result<(), String> {
@@ -325,8 +333,14 @@ impl<P: Playback> App<P> {
             Action::Like => {
                 if let Some(id) = self.current_id() {
                     let liked = self.store.toggle_like(&id, now_ms)?;
-                    self.toasts
-                        .push(if liked { "Added to Liked" } else { "Removed from Liked" }.into());
+                    self.toasts.push(
+                        if liked {
+                            "Added to Liked"
+                        } else {
+                            "Removed from Liked"
+                        }
+                        .into(),
+                    );
                     self.reload()?;
                 }
             }
@@ -351,7 +365,11 @@ impl<P: Playback> App<P> {
             Action::SeekBack | Action::SeekForward => {
                 let step = SEEK_STEP_S as i64 * 1000;
                 let at = self.player.position_ms();
-                let to = if a == Action::SeekBack { at - step } else { at + step };
+                let to = if a == Action::SeekBack {
+                    at - step
+                } else {
+                    at + step
+                };
                 self.player.seek_ms(to.max(0));
             }
             Action::VolumeUp => {
@@ -388,19 +406,27 @@ impl<P: Playback> App<P> {
                 write_atomically(&self.export_to, &text)?;
                 log::info!("exported {n} liked tracks to {}", self.export_to.display());
                 let noun = if n == 1 { "track" } else { "tracks" };
-                self.toasts
-                    .push(format!("Exported {n} liked {noun} to {}", self.export_to.display()));
+                self.toasts.push(format!(
+                    "Exported {n} liked {noun} to {}",
+                    self.export_to.display()
+                ));
                 self.last_export = Some(self.export_to.clone());
             }
             Action::ToggleVideo => {
                 let on = !self.video_on()?;
                 self.set_video(on)?;
-                self.toasts.push(if on { "Video on" } else { "Audio only" }.into());
+                self.toasts
+                    .push(if on { "Video on" } else { "Audio only" }.into());
             }
             Action::CycleTheme => {
-                let current = tunebench_core::config::get(&self.store, tunebench_core::config::Key::Theme)?;
+                let current =
+                    tunebench_core::config::get(&self.store, tunebench_core::config::Key::Theme)?;
                 let next = crate::theme::next(&current);
-                tunebench_core::config::set(&self.store, tunebench_core::config::Key::Theme, &next)?;
+                tunebench_core::config::set(
+                    &self.store,
+                    tunebench_core::config::Key::Theme,
+                    &next,
+                )?;
                 log::info!("theme {current} -> {next}");
                 self.toasts.push(format!("Theme: {next}"));
             }
@@ -454,11 +480,20 @@ impl<P: Playback> App<P> {
                         self.restart_player()?;
                     }
                 }
-                PlaybackEvent::Failed { unavailable, reason } => {
-                    let Some(id) = self.current_id() else { continue };
+                PlaybackEvent::Failed {
+                    unavailable,
+                    reason,
+                } => {
+                    let Some(id) = self.current_id() else {
+                        continue;
+                    };
                     log::warn!(
                         "track {id} {}: {reason}",
-                        if unavailable { "skipped as unavailable" } else { "failed, paused" }
+                        if unavailable {
+                            "skipped as unavailable"
+                        } else {
+                            "failed, paused"
+                        }
                     );
                     self.toasts.push(format!("Skipped: {reason}"));
                     if unavailable {
@@ -592,10 +627,15 @@ mod tests {
     fn a_playback_notice_becomes_a_toast_and_does_not_skip_the_track() {
         let d = tempfile::tempdir().unwrap();
         let mut a = app(d.path());
-        a.player.events.push(PlaybackEvent::Notice("Video unavailable, playing audio only".into()));
+        a.player.events.push(PlaybackEvent::Notice(
+            "Video unavailable, playing audio only".into(),
+        ));
         let before = current(&a).to_string();
         a.tick(1).unwrap();
-        assert_eq!(a.toasts.last().unwrap(), "Video unavailable, playing audio only");
+        assert_eq!(
+            a.toasts.last().unwrap(),
+            "Video unavailable, playing audio only"
+        );
         assert_eq!(current(&a), before);
     }
 
@@ -623,7 +663,12 @@ mod tests {
             a.tick(0).unwrap();
             assert_eq!(a.player.preloads.last(), Some(&Some("v2".to_string())));
         }
-        let a = App::new(Store::open(&d.path().join("t.db")).unwrap(), Fake::default(), 80).unwrap();
+        let a = App::new(
+            Store::open(&d.path().join("t.db")).unwrap(),
+            Fake::default(),
+            80,
+        )
+        .unwrap();
         assert_eq!(current(&a), "v1");
         assert_eq!(a.store.track("v2").unwrap().unwrap().listened_ms, None);
         assert_eq!(a.store.track("v1").unwrap().unwrap().listened_ms, None);
@@ -671,7 +716,10 @@ mod tests {
         a.player.events.push(PlaybackEvent::Duration(296_000));
         a.tick(2).unwrap();
         assert_eq!(a.now.as_ref().unwrap().track.duration_ms, Some(296_000));
-        assert_eq!(a.store.track("v1").unwrap().unwrap().duration_ms, Some(296_000));
+        assert_eq!(
+            a.store.track("v1").unwrap().unwrap().duration_ms,
+            Some(296_000)
+        );
     }
 
     #[test]
@@ -890,7 +938,12 @@ mod tests {
             "https://www.youtube.com/watch?v=v3\nhttps://www.youtube.com/watch?v=v1\n"
         );
         assert_eq!(a.last_export.as_deref(), Some(a.export_to.as_path()));
-        assert!(a.toasts.last().unwrap().starts_with("Exported 2 liked tracks"));
+        assert!(
+            a.toasts
+                .last()
+                .unwrap()
+                .starts_with("Exported 2 liked tracks")
+        );
         assert!(!d.path().join("out").join("liked.txt.partial").exists());
     }
 }

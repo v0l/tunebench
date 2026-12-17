@@ -46,7 +46,11 @@ impl Span {
 
     pub fn fail(mut self, cause: &str) {
         self.done = true;
-        log::warn!("{}: failed after {} ms: {cause}", self.what, self.elapsed_ms());
+        log::warn!(
+            "{}: failed after {} ms: {cause}",
+            self.what,
+            self.elapsed_ms()
+        );
     }
 }
 

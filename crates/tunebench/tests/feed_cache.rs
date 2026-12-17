@@ -71,9 +71,9 @@ fn serve() -> Server {
             requests.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(200));
             let current = etag.lock().unwrap().clone();
-            let matches = headers
-                .iter()
-                .any(|h| h.to_ascii_lowercase() == format!("if-none-match: {}", current.to_ascii_lowercase()));
+            let matches = headers.iter().any(|h| {
+                h.to_ascii_lowercase() == format!("if-none-match: {}", current.to_ascii_lowercase())
+            });
             seen.lock().unwrap().push(headers);
             let age = *max_age.lock().unwrap();
             let reply = if matches {
@@ -96,20 +96,31 @@ fn serve() -> Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let port = self.url.split(':').nth(2).and_then(|r| r.split('/').next()).unwrap().to_string();
+        let port = self
+            .url
+            .split(':')
+            .nth(2)
+            .and_then(|r| r.split('/').next())
+            .unwrap()
+            .to_string();
         let _ = std::net::TcpStream::connect(format!("127.0.0.1:{port}"));
     }
 }
 
 fn bin(dir: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_tunebench"));
-    c.env("TUNEBENCH_CONFIG_DIR", dir).env("RUST_BACKTRACE", "0");
+    c.env("TUNEBENCH_CONFIG_DIR", dir)
+        .env("RUST_BACKTRACE", "0");
     c
 }
 
 fn run(c: &mut Command) -> String {
     let out = c.output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr)
 }
 
@@ -120,7 +131,9 @@ fn import(dir: &Path) {
 }
 
 fn refresh(dir: &Path, server: &Server) -> String {
-    run(bin(dir).env("TUNEBENCH_FEED_URL", &server.url).arg("refresh"))
+    run(bin(dir)
+        .env("TUNEBENCH_FEED_URL", &server.url)
+        .arg("refresh"))
 }
 
 #[test]
@@ -147,7 +160,10 @@ fn a_304_keeps_the_tracks_and_adds_none() {
     assert_eq!(s.requests.load(Ordering::SeqCst), 2, "{second}");
     let sent = s.seen.lock().unwrap()[1].join("\n").to_ascii_lowercase();
     assert!(sent.contains("if-none-match: \"v1\""), "{sent}");
-    assert!(second.contains("0 new tracks, 0 failed, 1 unheard"), "{second}");
+    assert!(
+        second.contains("0 new tracks, 0 failed, 1 unheard"),
+        "{second}"
+    );
 }
 
 #[test]
@@ -160,7 +176,10 @@ fn a_changed_etag_fetches_and_adds_new_tracks_only() {
     *s.ids.lock().unwrap() = vec!["vid00000001", "vid00000002"];
     let second = refresh(d.path(), &s);
     assert_eq!(s.requests.load(Ordering::SeqCst), 2);
-    assert!(second.contains("1 new tracks, 0 failed, 2 unheard"), "{second}");
+    assert!(
+        second.contains("1 new tracks, 0 failed, 2 unheard"),
+        "{second}"
+    );
 }
 
 #[test]
@@ -172,7 +191,10 @@ fn import_starts_no_yt_dlp_process() {
     let fake = bin_dir.join("yt-dlp");
     std::fs::write(
         &fake,
-        format!("#!/bin/sh\necho \"$@\" >> {}\necho 2026.01.01\n", calls.display()),
+        format!(
+            "#!/bin/sh\necho \"$@\" >> {}\necho 2026.01.01\n",
+            calls.display()
+        ),
     )
     .unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -180,6 +202,12 @@ fn import_starts_no_yt_dlp_process() {
     let path = format!("{}:{}", bin_dir.display(), std::env::var("PATH").unwrap());
     let subs = d.path().join("subs.json");
     std::fs::write(&subs, format!(r#"[{{"id":"{CHANNEL}","title":"A"}}]"#)).unwrap();
-    run(bin(d.path()).env("PATH", &path).args(["import", subs.to_str().unwrap()]));
-    assert!(!calls.exists(), "{}", std::fs::read_to_string(&calls).unwrap_or_default());
+    run(bin(d.path())
+        .env("PATH", &path)
+        .args(["import", subs.to_str().unwrap()]));
+    assert!(
+        !calls.exists(),
+        "{}",
+        std::fs::read_to_string(&calls).unwrap_or_default()
+    );
 }

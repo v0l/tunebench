@@ -31,7 +31,10 @@ fn feed(channel: &str, entries: &[(&str, i64)]) -> Feed {
         channel_id: Some(channel.into()),
         title: None,
         max_age: None,
-        entries: entries.iter().map(|(id, d)| entry(channel, id, *d)).collect(),
+        entries: entries
+            .iter()
+            .map(|(id, d)| entry(channel, id, *d))
+            .collect(),
     }
 }
 
@@ -119,7 +122,8 @@ fn a_track_that_fails_to_load_is_skipped_and_not_listened() {
     let d = tempfile::tempdir().unwrap();
     let s = seeded(d.path());
     s.resume_or_head().unwrap();
-    let np = s.mark_unavailable("a1", "yt-dlp: private video", 100)
+    let np = s
+        .mark_unavailable("a1", "yt-dlp: private video", 100)
         .unwrap()
         .unwrap();
     assert_eq!(np.track.video_id, "b1");
@@ -256,7 +260,9 @@ fn every_recorded_schema_version_migrates_to_the_latest_with_its_rows() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("t.db");
     let old = Store::open_at(&path, STEPS, 1).unwrap();
-    old.conn.execute("INSERT INTO a (x) VALUES (41)", []).unwrap();
+    old.conn
+        .execute("INSERT INTO a (x) VALUES (41)", [])
+        .unwrap();
     drop(old);
     let now = Store::open_at(&path, STEPS, 2).unwrap();
     let y: i64 = now
@@ -428,7 +434,10 @@ fn an_unavailable_track_among_a_thousand_is_skipped_and_stays_unheard_after_mark
     let d = tempfile::tempdir().unwrap();
     let s = big_store(d.path());
     let head = s.resume_or_head().unwrap().unwrap().track.video_id;
-    let np = s.mark_unavailable(&head, "ERROR: Video unavailable", 100).unwrap().unwrap();
+    let np = s
+        .mark_unavailable(&head, "ERROR: Video unavailable", 100)
+        .unwrap()
+        .unwrap();
     assert_ne!(np.track.video_id, head);
     s.mark_heard_before(i64::MAX, 600).unwrap();
     s.move_past(&head, 700).unwrap();

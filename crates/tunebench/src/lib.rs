@@ -1,7 +1,11 @@
+#[cfg(target_os = "android")]
+pub mod android;
 mod checks;
 mod cli;
 mod commands;
 mod logging;
+#[cfg(not(target_os = "android"))]
+mod picture;
 #[cfg(not(target_os = "android"))]
 mod play_check;
 mod playback;
@@ -10,12 +14,8 @@ mod player;
 #[cfg(target_os = "android")]
 #[path = "player_off.rs"]
 mod player;
-#[cfg(not(target_os = "android"))]
-mod picture;
 mod sound;
 mod window;
-#[cfg(target_os = "android")]
-pub mod android;
 
 use std::process::ExitCode;
 
@@ -60,7 +60,12 @@ fn describe(cmd: &Cmd) -> &'static str {
 fn logs_session(cmd: &Cmd) -> bool {
     !matches!(
         cmd,
-        Cmd::Version | Cmd::Help | Cmd::LogPath | Cmd::LogTail { .. } | Cmd::LogExport { .. } | Cmd::LogStats
+        Cmd::Version
+            | Cmd::Help
+            | Cmd::LogPath
+            | Cmd::LogTail { .. }
+            | Cmd::LogExport { .. }
+            | Cmd::LogStats
     )
 }
 
@@ -98,7 +103,12 @@ fn run(cmd: Cmd) -> Result<(), String> {
         .and_then(|s| config::get(s, Key::LogKeepFiles).ok())
         .and_then(|v| v.parse().ok());
     let rotation = if logs_session(&cmd) {
-        Some(logging::start(&dir, stored_level, stored_keep, console_level(&cmd))?)
+        Some(logging::start(
+            &dir,
+            stored_level,
+            stored_keep,
+            console_level(&cmd),
+        )?)
     } else {
         None
     };

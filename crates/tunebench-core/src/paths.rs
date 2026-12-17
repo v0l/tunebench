@@ -12,10 +12,7 @@ pub fn refusing_real_config() -> bool {
             && std::env::var_os(ALLOW_VAR).is_none())
 }
 
-pub fn resolve(
-    env: &dyn Fn(&str) -> Option<String>,
-    refuse_real: bool,
-) -> Result<PathBuf, String> {
+pub fn resolve(env: &dyn Fn(&str) -> Option<String>, refuse_real: bool) -> Result<PathBuf, String> {
     if let Some(d) = env(CONFIG_DIR_VAR).filter(|d| !d.is_empty()) {
         return Ok(PathBuf::from(d));
     }
@@ -50,7 +47,10 @@ pub fn sandbox_dir() -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("tunebench-test-config-{}", std::process::id()));
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            panic!("cannot create the test config directory {}: {e}", dir.display());
+            panic!(
+                "cannot create the test config directory {}: {e}",
+                dir.display()
+            );
         }
         dir
     })
@@ -97,7 +97,10 @@ mod tests {
     #[test]
     fn unguarded_falls_back_to_xdg_then_home() {
         let env = env_of(&[("HOME", "/tmp/h"), ("XDG_CONFIG_HOME", "/tmp/x")]);
-        assert_eq!(resolve(&env, false).unwrap(), PathBuf::from("/tmp/x/tunebench"));
+        assert_eq!(
+            resolve(&env, false).unwrap(),
+            PathBuf::from("/tmp/x/tunebench")
+        );
         let env = env_of(&[("HOME", "/tmp/h")]);
         assert_eq!(
             resolve(&env, false).unwrap(),

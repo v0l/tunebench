@@ -11,26 +11,80 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
         "REOPENS_AFTER_REFUSAL",
         "googlevideo refuses single requests with 403 (measured 2 of about 45 opens, 0 of 30 repeats on the same URLs), so one fresh resolve and reopen is tried before a track is shown as unavailable",
     ),
-    ("BT709_FROM_HEIGHT", "colour matrix choice when the stream does not say: pictures below this height are BT.601 and the rest BT.709, the convention lumina uses for its own draw path"),
-    ("DEFAULT_TAIL", "lines printed by log tail when no count is given, a terminal screen"),
-    ("PLAY_NEXT_SECONDS", "seconds the first track plays in play next before it advances, a check length like the other play check flags"),
-    ("SEEK_STEP_S", "seek step of the comma and full stop keys, a design choice like a remote's skip button"),
-    ("VOLUME_STEPS_ACROSS", "number of key and wheel steps across the player's own volume range, a design choice; the step in player units is derived from the range"),
-    ("HINTS_SHOWN_SECONDS", "seconds the key bar stays after the last key or pointer activity, a design choice like a toast length"),
-    ("HINTS_FADE_SECONDS", "length of the key bar fade out, a design choice like the toast fade"),
+    (
+        "BT709_FROM_HEIGHT",
+        "colour matrix choice when the stream does not say: pictures below this height are BT.601 and the rest BT.709, the convention lumina uses for its own draw path",
+    ),
+    (
+        "DEFAULT_TAIL",
+        "lines printed by log tail when no count is given, a terminal screen",
+    ),
+    (
+        "PLAY_NEXT_SECONDS",
+        "seconds the first track plays in play next before it advances, a check length like the other play check flags",
+    ),
+    (
+        "SEEK_STEP_S",
+        "seek step of the comma and full stop keys, a design choice like a remote's skip button",
+    ),
+    (
+        "VOLUME_STEPS_ACROSS",
+        "number of key and wheel steps across the player's own volume range, a design choice; the step in player units is derived from the range",
+    ),
+    (
+        "HINTS_SHOWN_SECONDS",
+        "seconds the key bar stays after the last key or pointer activity, a design choice like a toast length",
+    ),
+    (
+        "HINTS_FADE_SECONDS",
+        "length of the key bar fade out, a design choice like the toast fade",
+    ),
     ("DAY_MS", "milliseconds in a day, a unit fact"),
-    ("PHONE_CANVAS_DP", "design canvas width of the phone layout in dp, scaled to the window"),
-    ("DESIGN_H_DP", "design canvas height of the wide layout in dp, scaled to the window"),
-    ("DESIGN_MIN_W_DP", "narrowest wide design canvas in dp before the layout scales down"),
-    ("ROOT", "navigation stack id of the settings root, an enum value"),
-    ("PAGE", "navigation stack id of a settings page, an enum value"),
+    (
+        "PHONE_CANVAS_DP",
+        "design canvas width of the phone layout in dp, scaled to the window",
+    ),
+    (
+        "DESIGN_H_DP",
+        "design canvas height of the wide layout in dp, scaled to the window",
+    ),
+    (
+        "DESIGN_MIN_W_DP",
+        "narrowest wide design canvas in dp before the layout scales down",
+    ),
+    (
+        "ROOT",
+        "navigation stack id of the settings root, an enum value",
+    ),
+    (
+        "PAGE",
+        "navigation stack id of a settings page, an enum value",
+    ),
     ("H", "milliseconds in an hour, a unit fact"),
-    ("MINUTES_PER_HOUR", "a unit fact; the log file holds an hour at the largest measured minute"),
-    ("DEFAULT_FEED_MAX_AGE_SECONDS", "the Cache-Control max-age the YouTube feeds answered with on 16 Dec 2026 (max-age=900), the wait used when no upload rate is measured yet"),
-    ("SECONDS_PER_MINUTE", "a unit fact; the refresh interval setting is in minutes and the feed answer is in seconds"),
-    ("DEFAULT_REFRESH_MINUTES", "the refresh_interval_minutes default, derived from the feeds own max-age answer divided by a minute"),
-    ("MINUTES_PER_DAY", "a unit fact; the kept log files hold a day of use at the measured rate"),
-    ("BURST_WINDOW", "one minute, the unit the log burst is measured in; rotation is an hour of the worst minute"),
+    (
+        "MINUTES_PER_HOUR",
+        "a unit fact; the log file holds an hour at the largest measured minute",
+    ),
+    (
+        "DEFAULT_FEED_MAX_AGE_SECONDS",
+        "the Cache-Control max-age the YouTube feeds answered with on 16 Dec 2026 (max-age=900), the wait used when no upload rate is measured yet",
+    ),
+    (
+        "SECONDS_PER_MINUTE",
+        "a unit fact; the refresh interval setting is in minutes and the feed answer is in seconds",
+    ),
+    (
+        "DEFAULT_REFRESH_MINUTES",
+        "the refresh_interval_minutes default, derived from the feeds own max-age answer divided by a minute",
+    ),
+    (
+        "MINUTES_PER_DAY",
+        "a unit fact; the kept log files hold a day of use at the measured rate",
+    ),
+    (
+        "BURST_WINDOW",
+        "one minute, the unit the log burst is measured in; rotation is an hour of the worst minute",
+    ),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,10 +96,19 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Feed, Kind::Resolve, Kind::FirstSound, Kind::FirstSoundVideo];
+    pub const ALL: [Kind; 4] = [
+        Kind::Feed,
+        Kind::Resolve,
+        Kind::FirstSound,
+        Kind::FirstSoundVideo,
+    ];
 
     pub fn first_sound(video: bool) -> Kind {
-        if video { Kind::FirstSoundVideo } else { Kind::FirstSound }
+        if video {
+            Kind::FirstSoundVideo
+        } else {
+            Kind::FirstSound
+        }
     }
 
     pub fn key(self) -> &'static str {
@@ -103,7 +166,11 @@ mod tests {
         let mut unique = keys.clone();
         unique.sort_unstable();
         unique.dedup();
-        assert_eq!(keys.len(), unique.len(), "every kind keeps its own history: {keys:?}");
+        assert_eq!(
+            keys.len(),
+            unique.len(),
+            "every kind keeps its own history: {keys:?}"
+        );
         let audio = Deadline::from_history(&[Duration::from_millis(560)]);
         let video = Deadline::from_history(&[Duration::from_millis(7000)]);
         assert!(video.limit > audio.limit);
@@ -141,15 +208,22 @@ mod tests {
             let text = text.split("#[cfg(test)]").next().unwrap_or("");
             for line in text.lines() {
                 let t = line.trim_start();
-                let Some(rest) = t.strip_prefix("pub const ").or_else(|| t.strip_prefix("const ")) else {
+                let Some(rest) = t
+                    .strip_prefix("pub const ")
+                    .or_else(|| t.strip_prefix("const "))
+                else {
                     continue;
                 };
                 let name = rest.split(':').next().unwrap_or("").trim();
                 let ty = rest.split(':').nth(1).unwrap_or("").trim_start();
-                let numeric = ["u8", "u16", "u32", "u64", "usize", "i32", "i64", "f32", "f64", "Duration"]
-                    .iter()
-                    .any(|n| ty.starts_with(n));
-                let fixture = path.file_name().is_some_and(|f| f.to_string_lossy().contains("tests"));
+                let numeric = [
+                    "u8", "u16", "u32", "u64", "usize", "i32", "i64", "f32", "f64", "Duration",
+                ]
+                .iter()
+                .any(|n| ty.starts_with(n));
+                let fixture = path
+                    .file_name()
+                    .is_some_and(|f| f.to_string_lossy().contains("tests"));
                 if numeric && !fixture {
                     assert!(
                         names.contains(&name),

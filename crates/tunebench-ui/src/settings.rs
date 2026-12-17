@@ -72,7 +72,9 @@ pub fn matches(c: &Channel, query: &str) -> bool {
     let q = query.trim().to_lowercase();
     q.is_empty()
         || c.title.to_lowercase().contains(&q)
-        || c.handle.as_deref().is_some_and(|h| h.to_lowercase().contains(&q))
+        || c.handle
+            .as_deref()
+            .is_some_and(|h| h.to_lowercase().contains(&q))
 }
 
 pub fn model(f: &Facts) -> SettingsModel {
@@ -91,7 +93,10 @@ pub fn model(f: &Facts) -> SettingsModel {
             Row::toggle(&c.id, &c.title, c.enabled).detail(&detail)
         })
         .collect();
-    let mut channel_sections = vec![Section::new("Find", vec![Row::custom(SEARCH, "Search channels")])];
+    let mut channel_sections = vec![Section::new(
+        "Find",
+        vec![Row::custom(SEARCH, "Search channels")],
+    )];
     channel_sections.push(Section::new(
         &format!("{} of {} shown, {on} on", shown.len(), f.channels.len()),
         if shown.is_empty() {
@@ -120,9 +125,16 @@ pub fn model(f: &Facts) -> SettingsModel {
         Section::new(
             "First run",
             vec![
-                Row::number(HEARD_BEFORE, "Heard before, days ago", days as f32, 0.0, max_days as f32, 1.0)
-                    .unit("d")
-                    .detail(&format!("Published before {}", date(cutoff_ms(f)))),
+                Row::number(
+                    HEARD_BEFORE,
+                    "Heard before, days ago",
+                    days as f32,
+                    0.0,
+                    max_days as f32,
+                    1.0,
+                )
+                .unit("d")
+                .detail(&format!("Published before {}", date(cutoff_ms(f)))),
                 Row::action(MARK_HEARD, "Mark them heard")
                     .detail(&format!("{} unheard tracks are older", f.cutoff_count))
                     .value("Mark"),
@@ -131,13 +143,15 @@ pub fn model(f: &Facts) -> SettingsModel {
         ),
         Section::new(
             "Liked",
-            vec![Row::action(EXPORT_LIKED, "Export Liked")
-                .detail(&format!(
-                    "{} {} as watch URLs",
-                    f.liked,
-                    if f.liked == 1 { "track" } else { "tracks" }
-                ))
-                .value("Export")],
+            vec![
+                Row::action(EXPORT_LIKED, "Export Liked")
+                    .detail(&format!(
+                        "{} {} as watch URLs",
+                        f.liked,
+                        if f.liked == 1 { "track" } else { "tracks" }
+                    ))
+                    .value("Export"),
+            ],
         ),
     ];
     let outputs: Vec<&str> = f.outputs.iter().map(String::as_str).collect();
@@ -152,8 +166,13 @@ pub fn model(f: &Facts) -> SettingsModel {
             APPEARANCE,
             "Appearance",
             vec![
-                Row::picker(THEME, "Theme", &crate::theme::PRESETS, presets_selected(f.theme.as_str()))
-                    .detail("Colours and glass; the t key cycles them everywhere"),
+                Row::picker(
+                    THEME,
+                    "Theme",
+                    &crate::theme::PRESETS,
+                    presets_selected(f.theme.as_str()),
+                )
+                .detail("Colours and glass; the t key cycles them everywhere"),
             ],
         )
         .icon("P")
@@ -162,9 +181,15 @@ pub fn model(f: &Facts) -> SettingsModel {
             AUDIO,
             "Audio",
             vec![
-                Row::toggle(VIDEO, "Play the video", f.video)
-                    .detail("On by default; off plays audio only, which starts faster and uses less data"),
-                Row::picker(OUTPUT, "Output", &outputs, f.output.min(outputs.len().saturating_sub(1))),
+                Row::toggle(VIDEO, "Play the video", f.video).detail(
+                    "On by default; off plays audio only, which starts faster and uses less data",
+                ),
+                Row::picker(
+                    OUTPUT,
+                    "Output",
+                    &outputs,
+                    f.output.min(outputs.len().saturating_sub(1)),
+                ),
             ],
         )
         .icon("A")
@@ -183,7 +208,9 @@ pub fn request(path: &str, value: Option<&Value>) -> Option<Request> {
         }),
         (LIBRARY, IMPORT, None) => Some(Request::Import),
         (LIBRARY, REFRESH, None) => Some(Request::Refresh),
-        (LIBRARY, HEARD_BEFORE, Some(Value::Number(n))) => Some(Request::CutoffDays(n.max(0.0) as u32)),
+        (LIBRARY, HEARD_BEFORE, Some(Value::Number(n))) => {
+            Some(Request::CutoffDays(n.max(0.0) as u32))
+        }
         (LIBRARY, MARK_HEARD, None) => Some(Request::MarkHeard),
         (LIBRARY, RETRY_UNAVAILABLE, None) => Some(Request::RetryUnavailable),
         (LIBRARY, EXPORT_LIKED, None) => Some(Request::ExportLiked),
@@ -197,10 +224,18 @@ pub fn request(path: &str, value: Option<&Value>) -> Option<Request> {
 }
 
 pub fn presets_selected(theme: &str) -> usize {
-    crate::theme::PRESETS.iter().position(|p| *p == theme).unwrap_or(0)
+    crate::theme::PRESETS
+        .iter()
+        .position(|p| *p == theme)
+        .unwrap_or(0)
 }
 
-pub fn facts_from(store: &Store, query: &str, cutoff_days: u32, now_ms: i64) -> Result<Facts, String> {
+pub fn facts_from(
+    store: &Store,
+    query: &str,
+    cutoff_days: u32,
+    now_ms: i64,
+) -> Result<Facts, String> {
     let mut f = Facts {
         channels: store.channels()?,
         unheard: store.unheard_by_channel()?,
@@ -226,10 +261,10 @@ pub fn facts_from(store: &Store, query: &str, cutoff_days: u32, now_ms: i64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glass_bench::core::settings::RowKind;
-    use glass_bench::core::input::{Button, Event, Point};
-    use glass_bench::{Gpu, Renderer};
     use crate::settings_view::SettingsView;
+    use glass_bench::core::input::{Button, Event, Point};
+    use glass_bench::core::settings::RowKind;
+    use glass_bench::{Gpu, Renderer};
 
     fn ch(id: &str, title: &str, handle: Option<&str>, on: bool) -> Channel {
         Channel {
@@ -276,17 +311,32 @@ mod tests {
         expect(
             "channels/UCb",
             Some(Value::Bool(true)),
-            Some(Request::SetChannel { id: "UCb".into(), on: true }),
+            Some(Request::SetChannel {
+                id: "UCb".into(),
+                on: true,
+            }),
         );
         expect("channels/search", None, None);
         expect("library/import", None, Some(Request::Import));
         expect("library/refresh", None, Some(Request::Refresh));
-        expect("library/heard_before", Some(Value::Number(30.0)), Some(Request::CutoffDays(30)));
+        expect(
+            "library/heard_before",
+            Some(Value::Number(30.0)),
+            Some(Request::CutoffDays(30)),
+        );
         expect("library/mark_heard", None, Some(Request::MarkHeard));
         expect("library/retry", None, Some(Request::RetryUnavailable));
         expect("library/export_liked", None, Some(Request::ExportLiked));
-        expect("audio/output", Some(Value::Index(1)), Some(Request::Output(1)));
-        expect("appearance/theme", Some(Value::Index(2)), Some(Request::Theme("neon".into())));
+        expect(
+            "audio/output",
+            Some(Value::Index(1)),
+            Some(Request::Output(1)),
+        );
+        expect(
+            "appearance/theme",
+            Some(Value::Index(2)),
+            Some(Request::Theme("neon".into())),
+        );
         expect("appearance/theme", Some(Value::Index(9)), None);
         assert_eq!(request("nowhere/x", None), None);
     }
@@ -298,7 +348,13 @@ mod tests {
         let m = model(&f);
         match &m.row("appearance/theme").unwrap().kind {
             RowKind::Picker { options, selected } => {
-                assert_eq!(options, &crate::theme::PRESETS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+                assert_eq!(
+                    options,
+                    &crate::theme::PRESETS
+                        .iter()
+                        .map(|s| s.to_string())
+                        .collect::<Vec<_>>()
+                );
                 assert_eq!(*selected, 1);
             }
             k => panic!("{k:?}"),
@@ -310,26 +366,37 @@ mod tests {
     #[test]
     fn the_theme_picker_lists_all_presets_without_truncation() {
         for (w, h) in [(1920.0, 1080.0), (784.0, 620.0)] {
-        let mut r = Renderer::new(std::sync::Arc::new(Gpu::headless().unwrap())).unwrap();
-        let mut v = SettingsView::with_look(facts(), w, h, crate::theme::look_for("flat"));
-        v.open(APPEARANCE);
-        for _ in 0..4 {
-            v.frame(&mut r, w, h, 1.0 / 60.0);
-        }
-        let row = v.rect_of(glass_bench::widgets::settings::row_id(&format!("{APPEARANCE}/{THEME}")));
-        let mut tap = |v: &mut SettingsView, x: f32, y: f32| {
-            v.push(Event::PointerMoved(Point { x, y }));
-            v.push(Event::PointerButton { button: Button::Left, down: true });
-            v.push(Event::PointerButton { button: Button::Left, down: false });
+            let mut r = Renderer::new(std::sync::Arc::new(Gpu::headless().unwrap())).unwrap();
+            let mut v = SettingsView::with_look(facts(), w, h, crate::theme::look_for("flat"));
+            v.open(APPEARANCE);
             for _ in 0..4 {
                 v.frame(&mut r, w, h, 1.0 / 60.0);
             }
-        };
-        tap(&mut v, row.x + row.w * 0.5, row.y + row.h * 0.5);
-        for (i, name) in crate::theme::PRESETS.iter().enumerate() {
-            let opt = v.rect_of(glass_bench::widgets::settings::option_id(i));
-            assert!(opt.w > 0.0 && opt.x + opt.w <= w, "option {name} fits at {w}x{h}, got {opt:?}");
-        }
+            let row = v.rect_of(glass_bench::widgets::settings::row_id(&format!(
+                "{APPEARANCE}/{THEME}"
+            )));
+            let mut tap = |v: &mut SettingsView, x: f32, y: f32| {
+                v.push(Event::PointerMoved(Point { x, y }));
+                v.push(Event::PointerButton {
+                    button: Button::Left,
+                    down: true,
+                });
+                v.push(Event::PointerButton {
+                    button: Button::Left,
+                    down: false,
+                });
+                for _ in 0..4 {
+                    v.frame(&mut r, w, h, 1.0 / 60.0);
+                }
+            };
+            tap(&mut v, row.x + row.w * 0.5, row.y + row.h * 0.5);
+            for (i, name) in crate::theme::PRESETS.iter().enumerate() {
+                let opt = v.rect_of(glass_bench::widgets::settings::option_id(i));
+                assert!(
+                    opt.w > 0.0 && opt.x + opt.w <= w,
+                    "option {name} fits at {w}x{h}, got {opt:?}"
+                );
+            }
         }
     }
 
@@ -345,10 +412,7 @@ mod tests {
         f.query = "nothing like this".into();
         let m = model(&f);
         assert!(m.row("channels/none").is_some());
-        assert_eq!(
-            m.categories()[0].summary.as_deref(),
-            Some("1 of 2 on")
-        );
+        assert_eq!(m.categories()[0].summary.as_deref(), Some("1 of 2 on"));
     }
 
     #[test]
@@ -373,7 +437,10 @@ mod tests {
         let m = model(&facts());
         match &m.row("audio/output").unwrap().kind {
             RowKind::Picker { options, selected } => {
-                assert_eq!(options, &vec!["System default".to_string(), "USB DAC".to_string()]);
+                assert_eq!(
+                    options,
+                    &vec!["System default".to_string(), "USB DAC".to_string()]
+                );
                 assert_eq!(*selected, 1);
             }
             k => panic!("{k:?}"),

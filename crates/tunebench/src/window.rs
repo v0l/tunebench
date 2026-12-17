@@ -4,12 +4,12 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use crate::sound::OutputDevice;
 use glass_bench::core::gestures::{Gesture, Pointer, PointerEvent};
 use glass_bench::core::input::{Button, Event, KeyName, Point};
 use glass_bench::render::image_out::write_png;
 use glass_bench::winit_keys::key_name_physical;
 use glass_bench::{Gpu, Painter, Rect, Renderer, Skin};
-use crate::sound::OutputDevice;
 use tunebench_core::net;
 use tunebench_core::store::Store;
 use tunebench_core::timing::Kind;
@@ -17,8 +17,8 @@ use tunebench_core::{import, now_ms};
 use tunebench_ui::app::{Action, App, Playback, View};
 use tunebench_ui::screen::{Hit, Hits, Model, NO_CHANNELS_HINT, Now, Row, Screen, VolumeModel};
 use tunebench_ui::settings::{DAY_MS, Facts, Request, cutoff_ms, facts_from};
-use tunebench_ui::theme::look_for;
 use tunebench_ui::settings_view::{Closed, SettingsView};
+use tunebench_ui::theme::look_for;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -29,7 +29,11 @@ use crate::logging;
 use crate::playback::{LuminaPlayback, Measured, Timings};
 use tunebench_core::config::Key;
 
-pub const IMPORT_FILES: [&str; 3] = ["subscriptions.json", "subscriptions.csv", "subscriptions.opml"];
+pub const IMPORT_FILES: [&str; 3] = [
+    "subscriptions.json",
+    "subscriptions.csv",
+    "subscriptions.opml",
+];
 pub const EXPORT_FILE: &str = "liked.txt";
 
 fn ms_dur(ms: i64) -> Duration {
@@ -190,7 +194,10 @@ impl Ui {
             .map(|p| p.join("thumbs"))
             .ok_or("store has no folder")?;
         let playback = LuminaPlayback::new(timings(&store)?);
-        if let Some(id) = store.setting(Key::AudioOutput.name())?.filter(|s| !s.is_empty()) {
+        if let Some(id) = store
+            .setting(Key::AudioOutput.name())?
+            .filter(|s| !s.is_empty())
+        {
             crate::sound::set_preferred_output(Some(id));
         }
         let export_to = store
@@ -260,7 +267,13 @@ impl Ui {
     }
 
     fn subscriptions_file(&self) -> PathBuf {
-        if let Some(p) = self.app.store.setting(Key::ImportPath.name()).ok().flatten() {
+        if let Some(p) = self
+            .app
+            .store
+            .setting(Key::ImportPath.name())
+            .ok()
+            .flatten()
+        {
             return PathBuf::from(p);
         }
         let dir = self.config_dir();
@@ -281,7 +294,11 @@ impl Ui {
     }
 
     fn facts(&self) -> Result<Facts, String> {
-        let query = self.settings.as_ref().map(|s| s.query.clone()).unwrap_or_default();
+        let query = self
+            .settings
+            .as_ref()
+            .map(|s| s.query.clone())
+            .unwrap_or_default();
         self.facts_with(&query)
     }
 
@@ -296,7 +313,10 @@ impl Ui {
             NO_CHANNELS_HINT.to_string()
         } else {
             match self.next_refresh {
-                Some(at) => format!("in {}", fmt_dur(Some(at.saturating_duration_since(Instant::now())))),
+                Some(at) => format!(
+                    "in {}",
+                    fmt_dur(Some(at.saturating_duration_since(Instant::now())))
+                ),
                 None => "when the channel set changes".into(),
             }
         };
@@ -318,7 +338,11 @@ impl Ui {
             self.cutoff_days = self.default_cutoff_days();
         }
         let (w, h) = self.size();
-        let query = self.settings.as_ref().map(|s| s.query.clone()).unwrap_or_default();
+        let query = self
+            .settings
+            .as_ref()
+            .map(|s| s.query.clone())
+            .unwrap_or_default();
         match self.facts_with(&query) {
             Ok(f) => {
                 let theme = f.theme.clone();
@@ -336,7 +360,9 @@ impl Ui {
     }
 
     fn settings_requests(&mut self) {
-        let Some(view) = self.settings.as_mut() else { return };
+        let Some(view) = self.settings.as_mut() else {
+            return;
+        };
         let requests = view.take_requests();
         if requests.is_empty() && view.theme_changed().is_none() {
             return;
@@ -404,10 +430,14 @@ impl Ui {
                 let chosen = i.checked_sub(1).and_then(|k| self.outputs.get(k)).cloned();
                 let id = chosen.as_ref().map(|o| o.id.clone());
                 crate::sound::set_preferred_output(id.clone());
-                self.app.store.set_setting(Key::AudioOutput.name(), id.as_deref().unwrap_or(""))?;
+                self.app
+                    .store
+                    .set_setting(Key::AudioOutput.name(), id.as_deref().unwrap_or(""))?;
                 self.screen.say(&format!(
                     "Audio output: {}, from the next track",
-                    chosen.map(|o| o.name).unwrap_or_else(|| "System default".into())
+                    chosen
+                        .map(|o| o.name)
+                        .unwrap_or_else(|| "System default".into())
                 ));
             }
             Request::Video(on) => {
@@ -661,12 +691,17 @@ impl Ui {
             }
             return;
         }
-        let Some(pic) = self.app.player.take_picture() else { return };
+        let Some(pic) = self.app.player.take_picture() else {
+            return;
+        };
         if let Some(old) = self.picture.take() {
             r.remove_texture(old.tex);
         }
         let size = (pic.width, pic.height);
-        self.picture = Some(ShownPicture { tex: r.create_texture(pic.width, pic.height, &pic.rgba), size });
+        self.picture = Some(ShownPicture {
+            tex: r.create_texture(pic.width, pic.height, &pic.rgba),
+            size,
+        });
     }
 
     fn model(&mut self, r: &mut Renderer) -> Model {
@@ -682,7 +717,8 @@ impl Ui {
         let now = a.now.as_ref().map(|n| Now {
             row: row(
                 &n.track,
-                self.thumbs.get(r, &n.track.video_id, n.track.thumbnail.as_deref()),
+                self.thumbs
+                    .get(r, &n.track.video_id, n.track.thumbnail.as_deref()),
             ),
             position_ms: if a.paused && a.player.position_ms() == 0 {
                 n.position_ms
@@ -817,15 +853,25 @@ impl ApplicationHandler for Ui {
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
-                self.fail_start(el, format!("cannot open a window: {}", logging::error_chain(&e)));
+                self.fail_start(
+                    el,
+                    format!("cannot open a window: {}", logging::error_chain(&e)),
+                );
                 return;
             }
         };
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = match instance.create_surface(window.clone()) {
             Ok(s) => s,
             Err(e) => {
-                self.fail_start(el, format!("cannot make a drawing surface: {}", logging::error_chain(&e)));
+                self.fail_start(
+                    el,
+                    format!(
+                        "cannot make a drawing surface: {}",
+                        logging::error_chain(&e)
+                    ),
+                );
                 return;
             }
         };
@@ -891,7 +937,9 @@ impl ApplicationHandler for Ui {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 let k = match event.logical_key {
-                    winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack) => KeyName::Escape,
+                    winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack) => {
+                        KeyName::Escape
+                    }
                     _ => key_name_physical(&event.logical_key, &event.physical_key),
                 };
                 let typed = event
@@ -899,17 +947,30 @@ impl ApplicationHandler for Ui {
                     .as_deref()
                     .filter(|t| t.chars().all(|c| !c.is_control()))
                     .map(str::to_string);
-                match (self.settings.as_ref().is_some_and(SettingsView::typing), typed) {
+                match (
+                    self.settings.as_ref().is_some_and(SettingsView::typing),
+                    typed,
+                ) {
                     (true, Some(t)) => self.text(&t),
                     _ => self.key(k, event.repeat),
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = (position.x as f32, position.y as f32);
-                self.pointer(PointerEvent::Move(Point { x: self.cursor.0, y: self.cursor.1 }));
+                self.pointer(PointerEvent::Move(Point {
+                    x: self.cursor.0,
+                    y: self.cursor.1,
+                }));
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
-                let at = Point { x: self.cursor.0, y: self.cursor.1 };
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let at = Point {
+                    x: self.cursor.0,
+                    y: self.cursor.1,
+                };
                 self.pointer(PointerEvent::Down(at, Pointer::Mouse));
             }
             WindowEvent::MouseInput {
@@ -917,7 +978,10 @@ impl ApplicationHandler for Ui {
                 button: MouseButton::Left,
                 ..
             } => {
-                let at = Point { x: self.cursor.0, y: self.cursor.1 };
+                let at = Point {
+                    x: self.cursor.0,
+                    y: self.cursor.1,
+                };
                 if self.release(at) {
                     self.click();
                 }
@@ -930,7 +994,10 @@ impl ApplicationHandler for Ui {
                 self.pointer(PointerEvent::Wheel { dx, dy, lines });
             }
             WindowEvent::Touch(t) => {
-                let at = Point { x: t.location.x as f32, y: t.location.y as f32 };
+                let at = Point {
+                    x: t.location.x as f32,
+                    y: t.location.y as f32,
+                };
                 self.cursor = (at.x, at.y);
                 match t.phase {
                     TouchPhase::Started => {
@@ -973,7 +1040,9 @@ impl Ui {
         }
         self.screen.step(dt);
         self.run_script(el);
-        let Some(mut l) = self.live.take() else { return };
+        let Some(mut l) = self.live.take() else {
+            return;
+        };
         let (w, h) = (l.config.width as f32, l.config.height as f32);
         #[cfg(target_os = "android")]
         {
@@ -984,13 +1053,22 @@ impl Ui {
         let model = self.model(&mut l.renderer);
         let (mut p, hits) = self.screen.paint(&mut l.renderer, &self.skin, &model, w, h);
         self.hits = hits;
-        let height = self.hits.picture_area.and_then(|r| tunebench_core::mode::video_area_height((r.w, r.h)));
+        let height = self
+            .hits
+            .picture_area
+            .and_then(|r| tunebench_core::mode::video_area_height((r.w, r.h)));
         if self.area_height != height {
             self.area_height = height;
             self.app.player.set_area_height(height);
         }
         self.visible = self.hits.rows.iter().map(|(_, i)| *i).min().unwrap_or(0)
-            ..self.hits.rows.iter().map(|(_, i)| *i + 1).max().unwrap_or(0);
+            ..self
+                .hits
+                .rows
+                .iter()
+                .map(|(_, i)| *i + 1)
+                .max()
+                .unwrap_or(0);
         if let Some(v) = self.settings.as_mut() {
             #[cfg(target_os = "android")]
             v.set_insets_px(crate::android::insets_px(w, h));
@@ -1003,7 +1081,8 @@ impl Ui {
                 Rect::new(0.0, 0.0, w, h),
             );
             v.paint(&mut p);
-            self.screen.paint_toasts(&mut p, &mut l.renderer, &self.skin, w, h);
+            self.screen
+                .paint_toasts(&mut p, &mut l.renderer, &self.skin, w, h);
             if closed == Closed::Leave {
                 self.settings = None;
                 self.app.view = View::Playing;
@@ -1022,8 +1101,8 @@ impl Ui {
                 Err(e) => log::warn!("shot failed: {e}"),
             }
         }
-        if let wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) =
-            l.surface.get_current_texture()
+        if let wgpu::CurrentSurfaceTexture::Success(f)
+        | wgpu::CurrentSurfaceTexture::Suboptimal(f) = l.surface.get_current_texture()
         {
             let view = f.texture.create_view(&Default::default());
             if let Err(e) = l.renderer.render_to(&p, Some((&view, l.config.format))) {
@@ -1037,7 +1116,12 @@ impl Ui {
 }
 
 pub fn run(script: Vec<Step>) -> Result<(), String> {
-    let el = EventLoop::new().map_err(|e| format!("no display to open a window on: {}", logging::error_chain(&e)))?;
+    let el = EventLoop::new().map_err(|e| {
+        format!(
+            "no display to open a window on: {}",
+            logging::error_chain(&e)
+        )
+    })?;
     el.set_control_flow(ControlFlow::Poll);
     run_on(el, script)
 }
@@ -1073,17 +1157,39 @@ mod tests {
 
     #[test]
     fn stills_with_a_decoded_video_frame() {
-        let Ok(out) = std::env::var("TB_STILLS") else { return };
+        let Ok(out) = std::env::var("TB_STILLS") else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let clip = dir.path().join("clip.mp4");
         let made = std::process::Command::new("ffmpeg")
-            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=1280x720:rate=30:duration=3",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=3",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
             .arg(&clip)
             .status()
             .unwrap();
         assert!(made.success());
         Player::set_null_output(true);
-        let mut player = Player::open_video(clip.to_str().unwrap(), Duration::ZERO, 100, Some(450)).unwrap();
+        let mut player =
+            Player::open_video(clip.to_str().unwrap(), Duration::ZERO, 100, Some(450)).unwrap();
         let started = Instant::now();
         let mut picture = None;
         while picture.is_none() && started.elapsed() < Duration::from_secs(30) {
@@ -1096,7 +1202,14 @@ mod tests {
         let mut u = ui(dir.path());
         u.app
             .store
-            .import_channels(&[tunebench_core::import::ImportedChannel { id: "UCaaaaaaaaaaaaaaaaaaaaaa".into(), title: "Made Up Beats".into(), handle: None }], 0)
+            .import_channels(
+                &[tunebench_core::import::ImportedChannel {
+                    id: "UCaaaaaaaaaaaaaaaaaaaaaa".into(),
+                    title: "Made Up Beats".into(),
+                    handle: None,
+                }],
+                0,
+            )
             .unwrap();
         let entry = tunebench_core::feed::FeedEntry {
             video_id: "vid00000001".into(),
@@ -1107,24 +1220,41 @@ mod tests {
             thumbnail: None,
             views: None,
         };
-        let feed = tunebench_core::feed::Feed { channel_id: Some("UCaaaaaaaaaaaaaaaaaaaaaa".into()), title: None, max_age: None, entries: vec![entry] };
-        u.app.store.apply_feed("UCaaaaaaaaaaaaaaaaaaaaaa", &feed, 0).unwrap();
+        let feed = tunebench_core::feed::Feed {
+            channel_id: Some("UCaaaaaaaaaaaaaaaaaaaaaa".into()),
+            title: None,
+            max_age: None,
+            entries: vec![entry],
+        };
+        u.app
+            .store
+            .apply_feed("UCaaaaaaaaaaaaaaaaaaaaaa", &feed, 0)
+            .unwrap();
         u.app.reload().unwrap();
         for theme in ["cinema", "compact"] {
-        tunebench_core::config::set(&u.app.store, Key::Theme, theme).unwrap();
-        u.apply_theme();
-        for (w, h) in [(1280u32, 800u32), (390, 844)] {
-            let gpu = std::sync::Arc::new(glass_bench::Gpu::headless().unwrap());
-            let mut r = Renderer::new(gpu).unwrap();
-            let tex = r.create_texture(picture.width, picture.height, &picture.rgba);
-            u.picture = Some(ShownPicture { tex, size: (picture.width, picture.height) });
-            let model = u.model(&mut r);
-            let (p, hits) = u.screen.paint(&mut r, &u.skin, &model, w as f32, h as f32);
-            assert!(hits.picture_area.is_some());
-            r.render(&p).unwrap();
-            let (pw, ph, rgba) = r.read_rgba().unwrap();
-            write_png(&std::path::Path::new(&out).join(format!("video_{theme}_{w}x{h}.png")), pw, ph, &rgba).unwrap();
-        }
+            tunebench_core::config::set(&u.app.store, Key::Theme, theme).unwrap();
+            u.apply_theme();
+            for (w, h) in [(1280u32, 800u32), (390, 844)] {
+                let gpu = std::sync::Arc::new(glass_bench::Gpu::headless().unwrap());
+                let mut r = Renderer::new(gpu).unwrap();
+                let tex = r.create_texture(picture.width, picture.height, &picture.rgba);
+                u.picture = Some(ShownPicture {
+                    tex,
+                    size: (picture.width, picture.height),
+                });
+                let model = u.model(&mut r);
+                let (p, hits) = u.screen.paint(&mut r, &u.skin, &model, w as f32, h as f32);
+                assert!(hits.picture_area.is_some());
+                r.render(&p).unwrap();
+                let (pw, ph, rgba) = r.read_rgba().unwrap();
+                write_png(
+                    &std::path::Path::new(&out).join(format!("video_{theme}_{w}x{h}.png")),
+                    pw,
+                    ph,
+                    &rgba,
+                )
+                .unwrap();
+            }
         }
     }
 
@@ -1132,7 +1262,9 @@ mod tests {
         let store = Store::open(&dir.join("tunebench.db")).unwrap();
         let playback = LuminaPlayback::new(timings(&store).unwrap());
         let app = App::new(store, playback, 80).unwrap();
-        let skin = Skin::new(look_for(&tunebench_core::config::get(&app.store, Key::Theme).unwrap()).theme);
+        let skin = Skin::new(
+            look_for(&tunebench_core::config::get(&app.store, Key::Theme).unwrap()).theme,
+        );
         let screen = Screen::new(&skin);
         let thumbs_dir = dir.join("thumbs");
         Ui {
@@ -1180,10 +1312,16 @@ mod tests {
         std::fs::write(d.path().join("subscriptions.json"), SUBS).unwrap();
         import_them(&mut ui);
         ui.open_settings();
-        ui.settings.as_mut().unwrap().open(tunebench_ui::settings::APPEARANCE);
+        ui.settings
+            .as_mut()
+            .unwrap()
+            .open(tunebench_ui::settings::APPEARANCE);
         let mut r = Renderer::new(Arc::new(Gpu::headless().unwrap())).unwrap();
         for _ in 0..4 {
-            ui.settings.as_mut().unwrap().frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
+            ui.settings
+                .as_mut()
+                .unwrap()
+                .frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
         }
         let row = glass_bench::widgets::Id::new("settings-row")
             .child(tunebench_ui::settings::APPEARANCE)
@@ -1193,33 +1331,75 @@ mod tests {
         assert_eq!(ui.screen.skin().theme.name, "cinema");
         let (cx, cy) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
         let option = {
-            ui.settings.as_mut().unwrap().push(Event::PointerMoved(Point { x: cx, y: cy }));
-            ui.settings.as_mut().unwrap().push(Event::PointerButton { button: Button::Left, down: true });
-            ui.settings.as_mut().unwrap().push(Event::PointerButton { button: Button::Left, down: false });
+            ui.settings
+                .as_mut()
+                .unwrap()
+                .push(Event::PointerMoved(Point { x: cx, y: cy }));
+            ui.settings.as_mut().unwrap().push(Event::PointerButton {
+                button: Button::Left,
+                down: true,
+            });
+            ui.settings.as_mut().unwrap().push(Event::PointerButton {
+                button: Button::Left,
+                down: false,
+            });
             for _ in 0..4 {
-                ui.settings.as_mut().unwrap().frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
+                ui.settings
+                    .as_mut()
+                    .unwrap()
+                    .frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
             }
-            let o = ui.settings.as_ref().unwrap().rect_of(glass_bench::widgets::settings::option_id(2));
-            assert!(o.w > 0.0, "the neon option is on screen after the row tap, page {:?}", ui.settings.as_ref().unwrap().on_page());
+            let o = ui
+                .settings
+                .as_ref()
+                .unwrap()
+                .rect_of(glass_bench::widgets::settings::option_id(2));
+            assert!(
+                o.w > 0.0,
+                "the neon option is on screen after the row tap, page {:?}",
+                ui.settings.as_ref().unwrap().on_page()
+            );
             o
         };
         let (ox, oy) = (option.x + option.w * 0.5, option.y + option.h * 0.5);
-        ui.settings.as_mut().unwrap().push(Event::PointerMoved(Point { x: ox, y: oy }));
-        ui.settings.as_mut().unwrap().push(Event::PointerButton { button: Button::Left, down: true });
-        ui.settings.as_mut().unwrap().push(Event::PointerButton { button: Button::Left, down: false });
+        ui.settings
+            .as_mut()
+            .unwrap()
+            .push(Event::PointerMoved(Point { x: ox, y: oy }));
+        ui.settings.as_mut().unwrap().push(Event::PointerButton {
+            button: Button::Left,
+            down: true,
+        });
+        ui.settings.as_mut().unwrap().push(Event::PointerButton {
+            button: Button::Left,
+            down: false,
+        });
         for _ in 0..4 {
-            ui.settings.as_mut().unwrap().frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
+            ui.settings
+                .as_mut()
+                .unwrap()
+                .frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
         }
         ui.settings_requests();
         let reqs = ui.settings.as_mut().unwrap().take_requests();
         println!("picker requests={reqs:?} skin={}", ui.skin.theme.name);
         let chosen = ui.skin.theme.name == "neon";
         assert!(chosen, "tapping the row then the neon option applies it");
-        assert_eq!(ui.screen.skin().theme.name, "neon", "the screen carries the theme it draws with");
+        assert_eq!(
+            ui.screen.skin().theme.name,
+            "neon",
+            "the screen carries the theme it draws with"
+        );
         for _ in 0..4 {
-            ui.settings.as_mut().unwrap().frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
+            ui.settings
+                .as_mut()
+                .unwrap()
+                .frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
         }
-        assert_eq!(ui.skin.theme.name, "neon", "the pick is kept while settings stay open");
+        assert_eq!(
+            ui.skin.theme.name, "neon",
+            "the pick is kept while settings stay open"
+        );
         assert_eq!(
             tunebench_core::config::get(&ui.app.store, Key::Theme).unwrap(),
             "neon"
@@ -1297,17 +1477,14 @@ mod tests {
     fn a_store_with_no_upload_rate_waits_the_configured_interval_and_not_the_last_run() {
         let d = tempfile::tempdir().unwrap();
         let mut ui = ui(d.path());
+        ui.app.store.record_refresh(now_ms(), 2, 0).unwrap();
         ui.app
             .store
-            .record_refresh(now_ms(), 2, 0)
+            .set_setting("refresh_interval_minutes", "30")
             .unwrap();
-        ui.app.store.set_setting("refresh_interval_minutes", "30").unwrap();
         let started = Instant::now();
         ui.schedule(None);
-        let waited = ui
-            .next_refresh
-            .unwrap()
-            .saturating_duration_since(started);
+        let waited = ui.next_refresh.unwrap().saturating_duration_since(started);
         assert!(
             waited >= Duration::from_secs(30 * 60),
             "{waited:?} is far too short for a 2 ms last run"
@@ -1328,7 +1505,8 @@ mod tests {
 
     #[test]
     fn a_script_reads_keys_waits_shots_and_quit() {
-        let s = parse_script("key:space, wait:500, key:l, type:mon, shot:/tmp/a.png, quit").unwrap();
+        let s =
+            parse_script("key:space, wait:500, key:l, type:mon, shot:/tmp/a.png, quit").unwrap();
         assert_eq!(
             s,
             vec![

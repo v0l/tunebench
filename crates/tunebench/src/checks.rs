@@ -13,7 +13,11 @@ pub fn check(subscriptions: &std::path::Path, all: bool) -> Result<(), String> {
     out
 }
 
-fn check_in(dir: &std::path::Path, subscriptions: &std::path::Path, all: bool) -> Result<(), String> {
+fn check_in(
+    dir: &std::path::Path,
+    subscriptions: &std::path::Path,
+    all: bool,
+) -> Result<(), String> {
     let text = std::fs::read_to_string(subscriptions)
         .map_err(|e| format!("cannot read {}: {e}", subscriptions.display()))?;
     let format = import::detect(&text);
@@ -44,7 +48,12 @@ fn check_in(dir: &std::path::Path, subscriptions: &std::path::Path, all: bool) -
             ),
             Err(e) => {
                 failed += 1;
-                println!("feed {}/{}: failed after {} ms: {e}", n + 1, targets.len(), r.took.as_millis())
+                println!(
+                    "feed {}/{}: failed after {} ms: {e}",
+                    n + 1,
+                    targets.len(),
+                    r.took.as_millis()
+                )
             }
         }
     }
@@ -91,13 +100,19 @@ fn check_in(dir: &std::path::Path, subscriptions: &std::path::Path, all: bool) -
                 run.took.as_millis(),
                 r.container.as_deref().unwrap_or("?"),
                 r.codec.as_deref().unwrap_or("?"),
-                r.bitrate_kbps.map(|b| format!("{b:.0}")).unwrap_or("?".into()),
+                r.bitrate_kbps
+                    .map(|b| format!("{b:.0}"))
+                    .unwrap_or("?".into()),
                 r.sample_rate.map(|b| b.to_string()).unwrap_or("?".into()),
                 r.channels.map(|b| b.to_string()).unwrap_or("?".into()),
-                r.duration.map(|d| d.as_secs().to_string()).unwrap_or("?".into()),
+                r.duration
+                    .map(|d| d.as_secs().to_string())
+                    .unwrap_or("?".into()),
                 host(&r.url),
                 r.expires_ms
-                    .map(|e| fmt_dur(Some(std::time::Duration::from_millis((e - now_ms()).max(0) as u64))))
+                    .map(|e| fmt_dur(Some(std::time::Duration::from_millis(
+                        (e - now_ms()).max(0) as u64
+                    ))))
                     .unwrap_or("?".into()),
             );
             Ok(())
@@ -105,10 +120,18 @@ fn check_in(dir: &std::path::Path, subscriptions: &std::path::Path, all: bool) -
         Err(e) => {
             if e.marks_unavailable() {
                 store.mark_unavailable(&t.video_id, &e.to_string(), now_ms())?;
-                println!("resolve: {} unavailable after {} ms: {e} (skipped, not listened)", t.video_id, run.took.as_millis());
+                println!(
+                    "resolve: {} unavailable after {} ms: {e} (skipped, not listened)",
+                    t.video_id,
+                    run.took.as_millis()
+                );
                 Ok(())
             } else {
-                Err(format!("resolve {} failed after {} ms: {e}", t.video_id, run.took.as_millis()))
+                Err(format!(
+                    "resolve {} failed after {} ms: {e}",
+                    t.video_id,
+                    run.took.as_millis()
+                ))
             }
         }
     }

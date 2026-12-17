@@ -8,7 +8,10 @@ pub struct Progress {
 
 impl Progress {
     pub fn new(position_ms: i64, now: Instant) -> Progress {
-        Progress { position_ms, since: now }
+        Progress {
+            position_ms,
+            since: now,
+        }
     }
 
     pub fn see(&mut self, position_ms: i64, now: Instant) {

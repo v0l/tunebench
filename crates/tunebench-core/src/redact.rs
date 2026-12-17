@@ -91,13 +91,20 @@ mod tests {
         let s = redact_urls(
             "Failed to open https://rr3---sn-x.googlevideo.com/videoplayback?expire=1&sig=AE0s: 403",
         );
-        assert_eq!(s, "Failed to open https://rr3---sn-x.googlevideo.com/...: 403");
+        assert_eq!(
+            s,
+            "Failed to open https://rr3---sn-x.googlevideo.com/...: 403"
+        );
     }
 
     #[test]
     fn channel_ids_names_and_handles_are_hidden() {
         let r = Redactor::new();
-        r.hide_names(["Made Up Beats".to_string(), "@madeup".to_string(), String::new()]);
+        r.hide_names([
+            "Made Up Beats".to_string(),
+            "@madeup".to_string(),
+            String::new(),
+        ]);
         let s = r.redact(
             "feed UCaaaaaaaaaaaaaaaaaaaaaa (Made Up Beats, @madeup) failed: https://www.youtube.com/feeds/videos.xml?channel_id=UCaaaaaaaaaaaaaaaaaaaaaa",
         );
@@ -105,6 +112,9 @@ mod tests {
         assert!(!s.contains("Made Up"), "{s}");
         assert!(!s.contains("@madeup"), "{s}");
         assert!(s.contains("https://www.youtube.com/..."), "{s}");
-        assert_eq!(redact_channel_ids("video Ly5j7aL96Qg UC_short"), "video Ly5j7aL96Qg UC_short");
+        assert_eq!(
+            redact_channel_ids("video Ly5j7aL96Qg UC_short"),
+            "video Ly5j7aL96Qg UC_short"
+        );
     }
 }

@@ -216,8 +216,8 @@ impl Store {
             std::fs::rename(&partial, &target)
                 .map_err(|e| format!("cannot keep {}: {e}", target.display()))?;
         }
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
-            .map_err(err)?;
+        let tx =
+            Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate).map_err(err)?;
         for (i, sql) in steps.iter().enumerate().take(upto).skip(have) {
             tx.execute_batch(sql)
                 .map_err(|e| format!("migration {} failed: {e}", i + 1))?;
@@ -249,8 +249,8 @@ impl Store {
         f: impl FnOnce(&Transaction) -> rusqlite::Result<T>,
         before_commit: impl FnOnce(),
     ) -> Result<T> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
-            .map_err(err)?;
+        let tx =
+            Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate).map_err(err)?;
         let out = f(&tx).map_err(err)?;
         before_commit();
         tx.commit().map_err(err)?;
@@ -381,7 +381,12 @@ impl Store {
         })
     }
 
-    pub fn note_feed_checked(&self, channel_id: &str, now_ms: i64, fresh_until_ms: Option<i64>) -> Result<()> {
+    pub fn note_feed_checked(
+        &self,
+        channel_id: &str,
+        now_ms: i64,
+        fresh_until_ms: Option<i64>,
+    ) -> Result<()> {
         self.write(|tx| {
             tx.execute(
                 "UPDATE channels SET refreshed_ms = ?2, refresh_error = NULL, feed_fresh_until_ms = ?3 WHERE id = ?1",
@@ -658,7 +663,9 @@ impl Store {
             .prepare("SELECT channel_id, COUNT(*) FROM tracks WHERE listened_ms IS NULL GROUP BY channel_id")
             .map_err(err)?;
         let rows = s
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize)))
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
+            })
             .map_err(err)?;
         rows.collect::<rusqlite::Result<_>>().map_err(err)
     }
@@ -751,7 +758,10 @@ impl Store {
             )
             .map_err(err)?;
         let slowest = slowest.map(|s| std::time::Duration::from_millis(s.max(0) as u64));
-        Ok(crate::timing::Deadline::from_slowest(slowest, samples as usize))
+        Ok(crate::timing::Deadline::from_slowest(
+            slowest,
+            samples as usize,
+        ))
     }
 
     pub fn report(&self) -> Result<DbReport> {
@@ -782,7 +792,9 @@ impl Store {
     }
 }
 
-fn player_row(tx: &rusqlite::Connection) -> rusqlite::Result<(Option<String>, Context, Option<i64>)> {
+fn player_row(
+    tx: &rusqlite::Connection,
+) -> rusqlite::Result<(Option<String>, Context, Option<i64>)> {
     tx.query_row(
         "SELECT video_id, context, anchor FROM player WHERE id = 1",
         [],
@@ -796,11 +808,7 @@ fn player_row(tx: &rusqlite::Connection) -> rusqlite::Result<(Option<String>, Co
     )
 }
 
-fn set_current(
-    tx: &Transaction,
-    video_id: Option<&str>,
-    context: Context,
-) -> rusqlite::Result<()> {
+fn set_current(tx: &Transaction, video_id: Option<&str>, context: Context) -> rusqlite::Result<()> {
     let sql = format!(
         "UPDATE player SET
             position_ms = CASE WHEN video_id IS ?1 THEN position_ms ELSE 0 END,

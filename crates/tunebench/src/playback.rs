@@ -9,8 +9,8 @@ use tunebench_core::timing::Deadline;
 use tunebench_core::ytdlp::{self, ResolveError, Resolved};
 use tunebench_ui::app::{Picture, Playback, PlaybackEvent};
 
-use tunebench_core::redact::redact_urls;
 use crate::player::{Player, PlayerEvent};
+use tunebench_core::redact::redact_urls;
 
 pub struct Timings {
     pub resolve: Deadline,
@@ -20,7 +20,11 @@ pub struct Timings {
 
 impl Timings {
     pub fn first_sound_for(&self, video: bool) -> &Deadline {
-        if video { &self.first_sound_video } else { &self.first_sound }
+        if video {
+            &self.first_sound_video
+        } else {
+            &self.first_sound
+        }
     }
 }
 
@@ -124,9 +128,11 @@ impl<R: Resolver> LuminaPlayback<R> {
     fn resolve(&mut self, video_id: String, from_ms: i64, attempt: u32) {
         let deadline = self.timings.resolve.clone();
         let mode = self.mode();
-        self.preloader.set_mode(Mode::for_setting(self.video, self.area_height));
+        self.preloader
+            .set_mode(Mode::for_setting(self.video, self.area_height));
         let (rx, preloaded) = if mode.is_video() == self.preloader.mode().is_video() {
-            self.preloader.acquire(&video_id, &deadline, tunebench_core::now_ms())
+            self.preloader
+                .acquire(&video_id, &deadline, tunebench_core::now_ms())
         } else {
             self.preloader.acquire_as(&video_id, mode, &deadline)
         };
@@ -145,8 +151,9 @@ impl<R: Resolver> LuminaPlayback<R> {
     fn fall_back_to_audio(&mut self, video_id: String, from_ms: i64, why: &str) {
         log::warn!("{video_id}: no video ({why}), playing audio only");
         self.audio_only_for_track = true;
-        self.events
-            .push(PlaybackEvent::Notice("Video unavailable, playing audio only".into()));
+        self.events.push(PlaybackEvent::Notice(
+            "Video unavailable, playing audio only".into(),
+        ));
         self.player = None;
         self.start_span = None;
         self.playing = None;
@@ -156,7 +163,8 @@ impl<R: Resolver> LuminaPlayback<R> {
 
     fn open(&mut self, r: Resolved, mode: Mode, from_ms: i64) {
         if let Some(d) = r.duration {
-            self.events.push(PlaybackEvent::Duration(d.as_millis() as i64));
+            self.events
+                .push(PlaybackEvent::Duration(d.as_millis() as i64));
         }
         let start = Duration::from_millis(from_ms.max(0) as u64);
         let opened = match mode {
@@ -167,7 +175,8 @@ impl<R: Resolver> LuminaPlayback<R> {
         };
         match opened {
             Ok(mut p) => {
-                self.opened_with.push(if p.has_video() { mode } else { Mode::Audio });
+                self.opened_with
+                    .push(if p.has_video() { mode } else { Mode::Audio });
                 p.set_paused(self.paused);
                 self.player = Some(p);
                 self.start_span = Some(tunebench_core::span::Span::start(format!(
@@ -211,13 +220,19 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
             return;
         }
         self.video = on;
-        self.preloader.set_mode(Mode::for_setting(self.video, self.area_height));
-        let Some(id) = self.current.clone() else { return };
+        self.preloader
+            .set_mode(Mode::for_setting(self.video, self.area_height));
+        let Some(id) = self.current.clone() else {
+            return;
+        };
         if self.player.is_none() && self.pending.is_none() {
             return;
         }
         let at = self.position_ms;
-        log::info!("switching {id} to {} at {at} ms", if on { "video" } else { "audio only" });
+        log::info!(
+            "switching {id} to {} at {at} ms",
+            if on { "video" } else { "audio only" }
+        );
         self.stop();
         self.audio_only_for_track = false;
         self.switching_since = Some(Instant::now());
@@ -226,7 +241,8 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
 
     fn set_area_height(&mut self, px: Option<u32>) {
         self.area_height = px;
-        self.preloader.set_mode(Mode::for_setting(self.video, self.area_height));
+        self.preloader
+            .set_mode(Mode::for_setting(self.video, self.area_height));
     }
 
     fn take_picture(&mut self) -> Option<Picture> {
@@ -292,7 +308,11 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
             match run.result {
                 Ok(r) => {
                     if mode.is_video() && !r.picture {
-                        self.fall_back_to_audio(video_id.clone(), from_ms, "no format with a picture");
+                        self.fall_back_to_audio(
+                            video_id.clone(),
+                            from_ms,
+                            "no format with a picture",
+                        );
                         return std::mem::take(&mut self.events);
                     }
                     self.open(r, mode, from_ms);
@@ -327,7 +347,8 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                         }
                     }
                     PlayerEvent::FirstSound { after } => {
-                        self.measured.push(Measured::FirstSound(after, true, p.has_video()));
+                        self.measured
+                            .push(Measured::FirstSound(after, true, p.has_video()));
                         if let Some(since) = self.switching_since.filter(|_| !p.has_video()) {
                             self.measured.push(Measured::Switch(since.elapsed()));
                             self.switching_since = None;
@@ -379,7 +400,10 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                 }
             }
         }
-        let opening_video = self.pending_reopen.as_ref().is_some_and(|o| o.mode.is_video())
+        let opening_video = self
+            .pending_reopen
+            .as_ref()
+            .is_some_and(|o| o.mode.is_video())
             && self.player.as_ref().is_some_and(Player::has_video);
         let stalled = self.pending_reopen.as_ref().is_some_and(|o| {
             self.timings
@@ -387,9 +411,15 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                 .limit
                 .is_some_and(|l| o.since.elapsed() > l)
         });
-        if stalled && !self.paused && let Some(o) = self.pending_reopen.take() {
-            self.measured
-                .push(Measured::FirstSound(o.since.elapsed(), false, opening_video));
+        if stalled
+            && !self.paused
+            && let Some(o) = self.pending_reopen.take()
+        {
+            self.measured.push(Measured::FirstSound(
+                o.since.elapsed(),
+                false,
+                opening_video,
+            ));
             if let Some(s) = self.start_span.take() {
                 s.fail(&format!(
                     "no sound within {}",
@@ -427,7 +457,10 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                 self.timings.first_sound_for(playing_video).describe()
             );
             if attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
-                log::warn!("{} stalled mid track: {cause}; reopening from {at} ms", p.video_id);
+                log::warn!(
+                    "{} stalled mid track: {cause}; reopening from {at} ms",
+                    p.video_id
+                );
                 reopen = Some((p.video_id, at, attempt + 1));
             } else {
                 log::warn!("{} stalled mid track again: {cause}; giving up", p.video_id);
@@ -467,7 +500,10 @@ mod tests {
         fn resolve(&self, id: &str, mode: Mode, _: &Deadline) -> Run {
             self.modes.lock().unwrap().push(mode);
             if mode.is_video() && self.fail_video {
-                return Run { result: Err(ResolveError::Bad("no video format".into())), took: Duration::ZERO };
+                return Run {
+                    result: Err(ResolveError::Bad("no video format".into())),
+                    took: Duration::ZERO,
+                };
             }
             Run {
                 result: Ok(Resolved {
@@ -533,7 +569,10 @@ mod tests {
         p.set_area_height(Some(450));
         p.load(&track(), 0).unwrap();
         settle(&mut p);
-        assert_eq!(r.modes.lock().unwrap()[0], Mode::Video { height: Some(450) });
+        assert_eq!(
+            r.modes.lock().unwrap()[0],
+            Mode::Video { height: Some(450) }
+        );
         let r = Recording::default();
         let mut p = LuminaPlayback::with_resolver(timings(), r.clone());
         p.set_video(false);
@@ -545,8 +584,14 @@ mod tests {
     #[test]
     fn a_track_with_no_video_format_falls_back_to_audio_with_a_notice_and_is_not_failed() {
         for r in [
-            Recording { no_picture: true, ..Recording::default() },
-            Recording { fail_video: true, ..Recording::default() },
+            Recording {
+                no_picture: true,
+                ..Recording::default()
+            },
+            Recording {
+                fail_video: true,
+                ..Recording::default()
+            },
         ] {
             let mut p = LuminaPlayback::with_resolver(timings(), r.clone());
             p.load(&track(), 0).unwrap();
@@ -558,8 +603,19 @@ mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
-            assert!(events.contains(&PlaybackEvent::Notice("Video unavailable, playing audio only".into())), "{events:?}");
-            assert!(!events.iter().any(|e| matches!(e, PlaybackEvent::Failed { unavailable: true, .. })));
+            assert!(
+                events.contains(&PlaybackEvent::Notice(
+                    "Video unavailable, playing audio only".into()
+                )),
+                "{events:?}"
+            );
+            assert!(!events.iter().any(|e| matches!(
+                e,
+                PlaybackEvent::Failed {
+                    unavailable: true,
+                    ..
+                }
+            )));
             let modes = r.modes.lock().unwrap().clone();
             assert!(modes[0].is_video() && modes[1] == Mode::Audio, "{modes:?}");
         }
@@ -572,7 +628,10 @@ mod tests {
         let mut events = Vec::new();
         for _ in 0..200 {
             events.extend(p.poll());
-            if events.iter().any(|e| matches!(e, PlaybackEvent::Failed { .. })) {
+            if events
+                .iter()
+                .any(|e| matches!(e, PlaybackEvent::Failed { .. }))
+            {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -598,7 +657,10 @@ mod tests {
         assert_eq!(p.pending.as_ref().map(|x| x.mode), Some(Mode::Audio));
         settle(&mut p);
         let modes = r.modes.lock().unwrap().clone();
-        assert!(modes[0].is_video() && modes.last() == Some(&Mode::Audio), "{modes:?}");
+        assert!(
+            modes[0].is_video() && modes.last() == Some(&Mode::Audio),
+            "{modes:?}"
+        );
     }
 
     #[test]
@@ -608,8 +670,14 @@ mod tests {
             first_sound: Deadline::from_history(&[Duration::from_millis(560)]),
             first_sound_video: Deadline::from_history(&[Duration::from_millis(7000)]),
         };
-        assert_eq!(t.first_sound_for(false).slowest, Some(Duration::from_millis(560)));
-        assert_eq!(t.first_sound_for(true).slowest, Some(Duration::from_millis(7000)));
+        assert_eq!(
+            t.first_sound_for(false).slowest,
+            Some(Duration::from_millis(560))
+        );
+        assert_eq!(
+            t.first_sound_for(true).slowest,
+            Some(Duration::from_millis(7000))
+        );
         assert!(t.first_sound_for(true).limit > t.first_sound_for(false).limit);
     }
 

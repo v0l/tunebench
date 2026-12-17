@@ -78,8 +78,8 @@ impl Player {
 
     pub fn open(url: &str, start: Duration, volume: u32) -> Result<Player, String> {
         let opened = Instant::now();
-        let pipe = AudioThread::new(url, None, None)
-            .ok_or("this build of lumina has no audio decoder")?;
+        let pipe =
+            AudioThread::new(url, None, None).ok_or("this build of lumina has no audio decoder")?;
         let handle = pipe.handle();
         handle.set_volume(volume);
         handle.start_playback_epoch();
@@ -191,11 +191,7 @@ impl Player {
         let s = self.handle.status();
         let out = self.handle.output_report();
         let (frames_shown, picture_size, variant_height) = match &self.source {
-            Source::Video(v) => (
-                v.frames,
-                v.core.dimensions(),
-                v.chosen.and_then(|(_, h)| h),
-            ),
+            Source::Video(v) => (v.frames, v.core.dimensions(), v.chosen.and_then(|(_, h)| h)),
             Source::Audio(_) => (0, None, None),
         };
         Reading {
@@ -215,7 +211,9 @@ impl Player {
     }
 
     fn advance_video(&mut self, out: &mut Vec<PlayerEvent>) {
-        let Source::Video(v) = &mut self.source else { return };
+        let Source::Video(v) = &mut self.source else {
+            return;
+        };
         if !v.ready {
             if !v.core.check_init_complete() {
                 return;
@@ -233,15 +231,23 @@ impl Player {
                 .media_info()
                 .variants
                 .iter()
-                .map(|x| VariantHeight { index: x.index, height: x.height })
+                .map(|x| VariantHeight {
+                    index: x.index,
+                    height: x.height,
+                })
                 .collect();
             if let Some(i) = pick_variant(&variants, v.want_height) {
-                let h = variants.iter().find(|x| x.index == i).and_then(|x| x.height);
+                let h = variants
+                    .iter()
+                    .find(|x| x.index == i)
+                    .and_then(|x| x.height);
                 log::info!(
                     "variant {i} ({} px tall) of {} for a picture area {} px tall",
                     h.map(|h| h.to_string()).unwrap_or("?".into()),
                     variants.len(),
-                    v.want_height.map(|h| h.to_string()).unwrap_or("unknown".into())
+                    v.want_height
+                        .map(|h| h.to_string())
+                        .unwrap_or("unknown".into())
                 );
                 v.core.select_variant(Some(i));
                 v.chosen = Some((i, h));

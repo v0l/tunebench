@@ -121,7 +121,8 @@ impl SettingsView {
     pub fn frame(&mut self, r: &mut Renderer, w: f32, h: f32, dt: f32) -> Closed {
         self.ui.scale = scale_for(w, h);
         self.ui.safe = self.insets_px.map(|v| v / self.ui.scale.factor);
-        let wide = layout_for_size(self.ui.scale.width_dp, self.ui.scale.height_dp) == Layout::Columns;
+        let wide =
+            layout_for_size(self.ui.scale.width_dp, self.ui.scale.height_dp) == Layout::Columns;
         self.screen.set_columns(wide);
         let events = std::mem::take(&mut self.queue);
         let screen = &mut self.screen;
@@ -148,9 +149,10 @@ impl SettingsView {
         if !self.focused_once {
             self.focused_once = true;
             if self.screen.columns || self.screen.page == Page::Categories {
-                self.ui.set_focus(glass_bench::widgets::settings::category_id(
-                    self.screen.active_category(),
-                ));
+                self.ui
+                    .set_focus(glass_bench::widgets::settings::category_id(
+                        self.screen.active_category(),
+                    ));
             }
         }
         if typed != self.query {
@@ -194,7 +196,8 @@ impl SettingsView {
     }
 
     pub fn theme_changed(&mut self) -> Option<String> {
-        let on_page = matches!(&self.screen.page, Page::Path(p) if p == crate::settings::APPEARANCE);
+        let on_page =
+            matches!(&self.screen.page, Page::Path(p) if p == crate::settings::APPEARANCE);
         if !on_page {
             return None;
         }

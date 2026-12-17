@@ -196,7 +196,12 @@ fn the_keyboard_alone_reaches_and_runs_a_library_action() {
 
 #[test]
 fn every_control_is_inside_the_window_at_both_sizes() {
-    for (w, h) in [(1280.0, 800.0), (390.0, 844.0), (412.0, 900.0), (1920.0, 1080.0)] {
+    for (w, h) in [
+        (1280.0, 800.0),
+        (390.0, 844.0),
+        (412.0, 900.0),
+        (1920.0, 1080.0),
+    ] {
         for page in ["channels", "library", "audio"] {
             let mut r = renderer();
             let mut v = SettingsView::new(facts(), w, h);

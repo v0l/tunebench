@@ -59,14 +59,26 @@ impl Key {
 
     pub fn about(self) -> &'static str {
         match self {
-            Key::Volume => "player volume within the player's own range; the default is the top of that range, so the system mixer stays the level control until you turn the app down",
-            Key::AudioOutput => "audio output device id from the Audio settings, empty for the system default",
+            Key::Volume => {
+                "player volume within the player's own range; the default is the top of that range, so the system mixer stays the level control until you turn the app down"
+            }
+            Key::AudioOutput => {
+                "audio output device id from the Audio settings, empty for the system default"
+            }
             Key::ImportPath => "subscriptions file that Import in settings reads",
-            Key::LogLevel => "log level: off, error, warn, info, debug or trace, or a module spec like info,lumina_video_core=debug",
-            Key::LogKeepFiles => "rotated log files to keep; empty means derived from the measured log (see tunebench log stats)",
-            Key::RefreshIntervalMinutes => "minutes to wait between refreshes when no upload rate is measured yet; the feeds Cache-Control max-age wins when it says less, and the length of the last refresh keeps a slow refresh from overlapping",
+            Key::LogLevel => {
+                "log level: off, error, warn, info, debug or trace, or a module spec like info,lumina_video_core=debug"
+            }
+            Key::LogKeepFiles => {
+                "rotated log files to keep; empty means derived from the measured log (see tunebench log stats)"
+            }
+            Key::RefreshIntervalMinutes => {
+                "minutes to wait between refreshes when no upload rate is measured yet; the feeds Cache-Control max-age wins when it says less, and the length of the last refresh keeps a slow refresh from overlapping"
+            }
             Key::Theme => "colour theme: cinema, flat, neon, daylight or compact",
-            Key::PlayerVideo => "play the video with the sound, true by default; false plays audio only, which saves bandwidth and starts faster",
+            Key::PlayerVideo => {
+                "play the video with the sound, true by default; false plays audio only, which saves bandwidth and starts faster"
+            }
         }
     }
 
@@ -168,7 +180,12 @@ pub fn set(store: &Store, key: Key, value: &str) -> Result<()> {
 pub fn export(store: &Store) -> Result<String> {
     let mut out = String::new();
     for k in ALL {
-        out.push_str(&format!("# {}\n{} = {}\n", k.about(), k.name(), quote(&get(store, k)?)));
+        out.push_str(&format!(
+            "# {}\n{} = {}\n",
+            k.about(),
+            k.name(),
+            quote(&get(store, k)?)
+        ));
     }
     Ok(out)
 }
@@ -207,7 +224,8 @@ pub fn parse(text: &str) -> std::result::Result<Vec<(Key, String)>, String> {
             .ok_or_else(|| format!("line {}: expected key = \"value\"", n + 1))?;
         let key = Key::parse(k.trim()).map_err(|e| format!("line {}: {e}", n + 1))?;
         let value = unquote(v).map_err(|e| format!("line {}: {e}", n + 1))?;
-        key.check(&value).map_err(|e| format!("line {}: {e}", n + 1))?;
+        key.check(&value)
+            .map_err(|e| format!("line {}: {e}", n + 1))?;
         out.push((key, value));
     }
     Ok(out)

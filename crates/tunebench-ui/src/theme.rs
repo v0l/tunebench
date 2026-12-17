@@ -1,5 +1,7 @@
 use glass_bench::core::Color;
-use glass_bench::ui::{Fx, FrameStyleOverride, Framed, Insets, Look, Stack, Surface, SurfaceStyle, Theme, Tone};
+use glass_bench::ui::{
+    FrameStyleOverride, Framed, Fx, Insets, Look, Stack, Surface, SurfaceStyle, Theme, Tone,
+};
 
 pub const PRESETS: [&str; 5] = ["cinema", "flat", "neon", "daylight", "compact"];
 
@@ -234,7 +236,10 @@ mod tests {
             let theme = theme_for(p);
             assert_eq!(theme.name, *p, "preset {p} renders its own theme");
             let look = look_for(p);
-            assert_eq!(look.theme.name, *p, "the look for {p} carries its own theme");
+            assert_eq!(
+                look.theme.name, *p,
+                "the look for {p} carries its own theme"
+            );
         }
         let mut name = "cinema".to_string();
         let mut seen = vec![name.clone()];

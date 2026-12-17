@@ -60,7 +60,11 @@ pub fn parse_cache_control(value: &str) -> Option<Duration> {
     value.split(',').find_map(|part| {
         let mut d = part.trim().split('=');
         if d.next()?.trim().eq_ignore_ascii_case("max-age") {
-            d.next()?.trim().parse::<u64>().ok().map(Duration::from_secs)
+            d.next()?
+                .trim()
+                .parse::<u64>()
+                .ok()
+                .map(Duration::from_secs)
         } else {
             None
         }
@@ -189,7 +193,10 @@ mod tests {
             a.thumbnail.as_deref(),
             Some("https://i1.ytimg.com/vi/vid00000002/hqdefault.jpg")
         );
-        assert_eq!(a.published_ms, parse_time_ms("2026-12-15T15:09:30Z").unwrap());
+        assert_eq!(
+            a.published_ms,
+            parse_time_ms("2026-12-15T15:09:30Z").unwrap()
+        );
         assert_eq!(
             f.entries[1].published_ms,
             parse_time_ms("2026-12-10T09:00:00Z").unwrap()
@@ -205,7 +212,10 @@ mod tests {
 
     #[test]
     fn the_cache_control_header_gives_the_max_age_the_feed_asked_for() {
-        assert_eq!(parse_cache_control("max-age=900"), Some(Duration::from_secs(900)));
+        assert_eq!(
+            parse_cache_control("max-age=900"),
+            Some(Duration::from_secs(900))
+        );
         assert_eq!(
             parse_cache_control("public, max-age=900, must-revalidate"),
             Some(Duration::from_secs(900))

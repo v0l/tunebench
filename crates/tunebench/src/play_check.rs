@@ -1,12 +1,12 @@
 use std::time::{Duration, Instant};
 
 use tunebench_core::mode::Mode;
-use tunebench_core::store::Store;
-use tunebench_core::timing::{Deadline, Kind};
-use tunebench_core::ytdlp::{self, Resolved};
 use tunebench_core::now_ms;
 use tunebench_core::preload::{Preloader, YtDlp};
 use tunebench_core::redact::redact_urls;
+use tunebench_core::store::Store;
+use tunebench_core::timing::{Deadline, Kind};
+use tunebench_core::ytdlp::{self, Resolved};
 
 use crate::player::{Player, PlayerEvent};
 
@@ -30,7 +30,11 @@ pub fn start(
     let mut attempt = 0;
     loop {
         attempt += 1;
-        let run = ytdlp::resolve(video_id, tunebench_core::mode::Mode::Audio, &store.deadline(Kind::Resolve)?);
+        let run = ytdlp::resolve(
+            video_id,
+            tunebench_core::mode::Mode::Audio,
+            &store.deadline(Kind::Resolve)?,
+        );
         store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
         let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;
         println!(
@@ -38,9 +42,18 @@ pub fn start(
             run.took.as_millis(),
             resolved.container.as_deref().unwrap_or("?"),
             resolved.codec.as_deref().unwrap_or("?"),
-            resolved.sample_rate.map(|x| x.to_string()).unwrap_or("?".into()),
-            resolved.channels.map(|x| x.to_string()).unwrap_or("?".into()),
-            resolved.duration.map(|d| d.as_secs().to_string()).unwrap_or("?".into()),
+            resolved
+                .sample_rate
+                .map(|x| x.to_string())
+                .unwrap_or("?".into()),
+            resolved
+                .channels
+                .map(|x| x.to_string())
+                .unwrap_or("?".into()),
+            resolved
+                .duration
+                .map(|d| d.as_secs().to_string())
+                .unwrap_or("?".into()),
         );
         let deadline = store.deadline(Kind::FirstSound)?;
         let opened = Instant::now();
@@ -93,7 +106,13 @@ fn wait_first_sound(
     }
 }
 
-type Opened = (Player, Resolved, Instant, Option<Duration>, Option<Duration>);
+type Opened = (
+    Player,
+    Resolved,
+    Instant,
+    Option<Duration>,
+    Option<Duration>,
+);
 
 fn open_mode(
     store: &Store,
@@ -107,7 +126,11 @@ fn open_mode(
     let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;
     println!(
         "resolve ({}): {} ms, picture {}, {} {}",
-        if mode.is_video() { "video" } else { "audio only" },
+        if mode.is_video() {
+            "video"
+        } else {
+            "audio only"
+        },
         run.took.as_millis(),
         resolved.picture,
         resolved.container.as_deref().unwrap_or("?"),
@@ -115,7 +138,9 @@ fn open_mode(
     );
     let opened = Instant::now();
     let mut player = match mode {
-        Mode::Video { height } if resolved.picture => Player::open_video(&resolved.url, from, 100, height)?,
+        Mode::Video { height } if resolved.picture => {
+            Player::open_video(&resolved.url, from, 100, height)?
+        }
         _ => Player::open(&resolved.url, from, 100)?,
     };
     let wait_picture = player.has_video();
@@ -131,7 +156,11 @@ fn open_mode(
             }
         }
         if limit.limit.is_some_and(|l| opened.elapsed() > l) {
-            return Err(format!("nothing played in {} ms (deadline {})", opened.elapsed().as_millis(), limit.describe()));
+            return Err(format!(
+                "nothing played in {} ms (deadline {})",
+                opened.elapsed().as_millis(),
+                limit.describe()
+            ));
         }
         std::thread::sleep(tick);
     }
@@ -145,10 +174,18 @@ fn describe_open(label: &str, player: &Player, sound: Option<Duration>, picture:
     let rd = player.reading();
     println!(
         "{label}: first sound {} ms, first picture {} ms, picture {}, variant height {}",
-        sound.map(|d| d.as_millis().to_string()).unwrap_or("none".into()),
-        picture.map(|d| d.as_millis().to_string()).unwrap_or("none".into()),
-        rd.picture_size.map(|(w, h)| format!("{w}x{h}")).unwrap_or("none".into()),
-        rd.variant_height.map(|h| h.to_string()).unwrap_or("?".into()),
+        sound
+            .map(|d| d.as_millis().to_string())
+            .unwrap_or("none".into()),
+        picture
+            .map(|d| d.as_millis().to_string())
+            .unwrap_or("none".into()),
+        rd.picture_size
+            .map(|(w, h)| format!("{w}x{h}"))
+            .unwrap_or("none".into()),
+        rd.variant_height
+            .map(|h| h.to_string())
+            .unwrap_or("?".into()),
     );
 }
 
@@ -164,8 +201,14 @@ pub fn play_video(
     let tick = poll_tick();
     let video = !audio_only;
     let mode = Mode::for_setting(video, area);
-    let (mut player, _, _, sound, picture) = open_mode(&store, video_id, mode, Duration::ZERO, tick)?;
-    describe_open(if video { "video" } else { "audio only" }, &player, sound, picture);
+    let (mut player, _, _, sound, picture) =
+        open_mode(&store, video_id, mode, Duration::ZERO, tick)?;
+    describe_open(
+        if video { "video" } else { "audio only" },
+        &player,
+        sound,
+        picture,
+    );
     let listen = Duration::from_secs(seconds);
     let mut last_report = Duration::ZERO;
     while player.position() < listen {
@@ -173,7 +216,11 @@ pub fn play_video(
             match ev {
                 PlayerEvent::Failed(e) => return Err(redact_urls(&e)),
                 PlayerEvent::Ended => {
-                    println!("ended at {} ms of a {} s listen", player.position().as_millis(), seconds);
+                    println!(
+                        "ended at {} ms of a {} s listen",
+                        player.position().as_millis(),
+                        seconds
+                    );
                     return Ok(());
                 }
                 _ => {}
@@ -205,14 +252,26 @@ pub fn play_video(
         drop(player);
         let gap = Instant::now();
         let (mut player, _, _, sound, picture) = open_mode(&store, video_id, other, at, tick)?;
-        println!("switch gap: {} ms until sound again (resume at {} ms)", gap.elapsed().as_millis(), at.as_millis());
-        describe_open(if !video { "video" } else { "audio only" }, &player, sound, picture);
+        println!(
+            "switch gap: {} ms until sound again (resume at {} ms)",
+            gap.elapsed().as_millis(),
+            at.as_millis()
+        );
+        describe_open(
+            if !video { "video" } else { "audio only" },
+            &player,
+            sound,
+            picture,
+        );
         let until = at + Duration::from_secs(3);
         while player.position() < until {
             player.poll();
             std::thread::sleep(tick);
         }
-        println!("after the switch position {} ms", player.position().as_millis());
+        println!(
+            "after the switch position {} ms",
+            player.position().as_millis()
+        );
     }
     Ok(())
 }
@@ -252,8 +311,13 @@ pub fn play_next(first: &str, next: &str, seconds: u64, preload: bool) -> Result
     );
     let opened = Instant::now();
     let mut player = Player::open(&resolved.url, Duration::ZERO, 100)?;
-    let open_to_sound = wait_first_sound(&mut player, &store.deadline(Kind::FirstSound)?, opened, tick)
-        .map_err(|e| redact_urls(&e))?;
+    let open_to_sound = wait_first_sound(
+        &mut player,
+        &store.deadline(Kind::FirstSound)?,
+        opened,
+        tick,
+    )
+    .map_err(|e| redact_urls(&e))?;
     println!(
         "next track first sound: {} ms after advance ({} ms resolve wait + {} ms open to sound)",
         advanced.elapsed().as_millis(),

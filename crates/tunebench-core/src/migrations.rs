@@ -1,4 +1,5 @@
-pub const SCHEMA: &[&str] = &["
+pub const SCHEMA: &[&str] = &[
+    "
 CREATE TABLE channels (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -48,8 +49,11 @@ CREATE TABLE refresh_runs (
     took_ms INTEGER NOT NULL,
     channels INTEGER NOT NULL
 );
-", "
+",
+    "
 ALTER TABLE channels ADD COLUMN feed_etag TEXT;
 ALTER TABLE channels ADD COLUMN feed_last_modified TEXT;
 ALTER TABLE channels ADD COLUMN feed_fresh_until_ms INTEGER;
-", "UPDATE settings SET key = 'player.volume' WHERE key = 'volume';"];
+",
+    "UPDATE settings SET key = 'player.volume' WHERE key = 'volume';",
+];

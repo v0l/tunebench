@@ -92,7 +92,10 @@ pub fn refresh_channel(store: &Store, agent: &ureq::Agent, channel_id: &str) -> 
     let cached = store.feed_cache(channel_id).unwrap_or_default();
     let now = crate::now_ms();
     if let Some(left) = cached.fresh_until_ms.filter(|f| *f > now) {
-        log::debug!("feed {channel_id} is fresh for another {} ms, not requested", left - now);
+        log::debug!(
+            "feed {channel_id} is fresh for another {} ms, not requested",
+            left - now
+        );
         return ChannelRefresh {
             channel_id: channel_id.to_string(),
             took: started.elapsed(),
@@ -147,8 +150,13 @@ pub fn refresh_enabled(store: &Store) -> Result<RefreshRun, String> {
     let agent = agent(&store.deadline(Kind::Feed)?);
     let ids: Vec<String> = store.enabled_channels()?;
     let worked = !ids.is_empty();
-    let span = crate::span::Span::start(format!("refresh of {} channels", ids.len()))
-        .with_level(if worked { log::Level::Info } else { log::Level::Debug });
+    let span = crate::span::Span::start(format!("refresh of {} channels", ids.len())).with_level(
+        if worked {
+            log::Level::Info
+        } else {
+            log::Level::Debug
+        },
+    );
     let out: Vec<ChannelRefresh> = ids
         .iter()
         .enumerate()
@@ -172,7 +180,11 @@ pub fn refresh_enabled(store: &Store) -> Result<RefreshRun, String> {
         })
         .collect();
     store.record_refresh(started_ms, started.elapsed().as_millis() as i64, ids.len())?;
-    let new: usize = out.iter().filter_map(|r| r.result.as_ref().ok()).map(|(n, _)| n).sum();
+    let new: usize = out
+        .iter()
+        .filter_map(|r| r.result.as_ref().ok())
+        .map(|(n, _)| n)
+        .sum();
     let failed = out.iter().filter(|r| r.result.is_err()).count();
     let feed = out.iter().filter_map(|r| r.max_age).max();
     let span = span.with_level(if worked || new > 0 {
@@ -199,7 +211,12 @@ pub fn wait(store: &Store, feed: Option<Duration>) -> Result<Wait, String> {
     let last = store
         .last_refresh()?
         .map(|(_, took)| Duration::from_millis(took.max(0) as u64));
-    Ok(crate::refresh::Wait::new(plan.interval, feed, setting, last))
+    Ok(crate::refresh::Wait::new(
+        plan.interval,
+        feed,
+        setting,
+        last,
+    ))
 }
 
 pub fn next_refresh(store: &Store) -> Result<crate::refresh::RefreshPlan, String> {

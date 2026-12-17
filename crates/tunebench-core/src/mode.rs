@@ -7,7 +7,9 @@ pub enum Mode {
 impl Mode {
     pub fn for_setting(video: bool, area_height: Option<u32>) -> Mode {
         if video {
-            Mode::Video { height: area_height }
+            Mode::Video {
+                height: area_height,
+            }
         } else {
             Mode::Audio
         }
@@ -34,7 +36,9 @@ pub fn pick_variant(variants: &[VariantHeight], want_height: Option<u32>) -> Opt
         .filter_map(|v| Some((v.index, v.height?)))
         .collect();
     let largest = known.iter().max_by_key(|(_, h)| *h).map(|(i, _)| *i);
-    let Some(want) = want_height else { return largest };
+    let Some(want) = want_height else {
+        return largest;
+    };
     known
         .iter()
         .filter(|(_, h)| *h >= want)
@@ -56,7 +60,10 @@ mod tests {
         [144, 240, 360, 480, 720, 1080]
             .iter()
             .enumerate()
-            .map(|(i, h)| VariantHeight { index: i as u32, height: Some(*h) })
+            .map(|(i, h)| VariantHeight {
+                index: i as u32,
+                height: Some(*h),
+            })
             .collect()
     }
 
@@ -75,7 +82,10 @@ mod tests {
     #[test]
     fn no_known_area_takes_the_tallest_and_no_heights_take_nothing() {
         assert_eq!(pick_variant(&ladder(), None), Some(5));
-        let blind = [VariantHeight { index: 0, height: None }];
+        let blind = [VariantHeight {
+            index: 0,
+            height: None,
+        }];
         assert_eq!(pick_variant(&blind, Some(300)), None);
         assert_eq!(pick_variant(&[], None), None);
     }
@@ -87,7 +97,10 @@ mod tests {
             let h = ladder()[i as usize].height.unwrap();
             assert!(h >= want || i == 5, "{want} -> {h}");
             if i > 0 {
-                assert!(ladder()[i as usize - 1].height.unwrap() < want, "{want} -> {h}");
+                assert!(
+                    ladder()[i as usize - 1].height.unwrap() < want,
+                    "{want} -> {h}"
+                );
             }
         }
     }
@@ -102,7 +115,10 @@ mod tests {
     #[test]
     fn a_setting_makes_a_mode() {
         assert_eq!(Mode::for_setting(false, Some(300)), Mode::Audio);
-        assert_eq!(Mode::for_setting(true, Some(300)), Mode::Video { height: Some(300) });
+        assert_eq!(
+            Mode::for_setting(true, Some(300)),
+            Mode::Video { height: Some(300) }
+        );
         assert!(Mode::Video { height: None }.same_kind(Mode::Video { height: Some(9) }));
         assert!(!Mode::Audio.same_kind(Mode::Video { height: None }));
     }

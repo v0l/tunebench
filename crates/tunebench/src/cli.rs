@@ -4,23 +4,61 @@ use std::path::PathBuf;
 pub enum Cmd {
     Version,
     Help,
-    Check { subscriptions: PathBuf, all: bool },
+    Check {
+        subscriptions: PathBuf,
+        all: bool,
+    },
     DbCheck,
-    PlayCheck { video_id: String, seconds: Option<u64>, from: Option<u64> },
-    PlayNext { first: String, next: String, seconds: u64, preload: bool },
-    PlayVideo { video_id: String, audio_only: bool, area: Option<u32>, seconds: u64, switch: bool },
-    Import { file: PathBuf },
+    PlayCheck {
+        video_id: String,
+        seconds: Option<u64>,
+        from: Option<u64>,
+    },
+    PlayNext {
+        first: String,
+        next: String,
+        seconds: u64,
+        preload: bool,
+    },
+    PlayVideo {
+        video_id: String,
+        audio_only: bool,
+        area: Option<u32>,
+        seconds: u64,
+        switch: bool,
+    },
+    Import {
+        file: PathBuf,
+    },
     Refresh,
-    Window { script: Option<String> },
+    Window {
+        script: Option<String>,
+    },
     LogPath,
-    LogTail { lines: usize },
-    LogExport { to: PathBuf },
-    LogLevel { spec: Option<String> },
-    ConfigGet { key: Option<String> },
-    ConfigSet { key: String, value: String },
+    LogTail {
+        lines: usize,
+    },
+    LogExport {
+        to: PathBuf,
+    },
+    LogLevel {
+        spec: Option<String>,
+    },
+    ConfigGet {
+        key: Option<String>,
+    },
+    ConfigSet {
+        key: String,
+        value: String,
+    },
     ConfigExport,
-    ConfigImport { file: PathBuf },
-    LogCanary { secret: String, url: String },
+    ConfigImport {
+        file: PathBuf,
+    },
+    LogCanary {
+        secret: String,
+        url: String,
+    },
     LogStats,
 }
 
@@ -115,7 +153,8 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
             })
         }
         ["play", "video", id, rest @ ..] if video_id_ok(id) => {
-            let (mut audio_only, mut switch, mut area, mut seconds) = (false, false, None, PLAY_NEXT_SECONDS);
+            let (mut audio_only, mut switch, mut area, mut seconds) =
+                (false, false, None, PLAY_NEXT_SECONDS);
             let mut it = rest.iter();
             while let Some(flag) = it.next() {
                 let number = |it: &mut std::slice::Iter<&str>| -> Result<u64, String> {
@@ -133,7 +172,13 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
                     other => return Err(format!("unknown play video argument: {other}")),
                 }
             }
-            Ok(Cmd::PlayVideo { video_id: id.to_string(), audio_only, area, seconds, switch })
+            Ok(Cmd::PlayVideo {
+                video_id: id.to_string(),
+                audio_only,
+                area,
+                seconds,
+                switch,
+            })
         }
         ["play", "next", first, next, rest @ ..] if video_id_ok(first) && video_id_ok(next) => {
             let mut seconds = None;
@@ -144,12 +189,10 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
                     "--no-preload" if preload => preload = false,
                     "--seconds" if seconds.is_none() => {
                         let n = it.next().ok_or_else(|| format!("{flag} wants a number"))?;
-                        seconds = Some(
-                            n.parse::<u64>()
-                                .ok()
-                                .filter(|n| *n > 0)
-                                .ok_or_else(|| format!("{flag} wants a whole number above 0, got {n}"))?,
-                        );
+                        seconds =
+                            Some(n.parse::<u64>().ok().filter(|n| *n > 0).ok_or_else(|| {
+                                format!("{flag} wants a whole number above 0, got {n}")
+                            })?);
                     }
                     other => return Err(format!("unknown play next argument: {other}")),
                 }
@@ -167,14 +210,18 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         ["refresh"] => Ok(Cmd::Refresh),
         ["log", "path"] => Ok(Cmd::LogPath),
         ["log", "stats"] => Ok(Cmd::LogStats),
-        ["log", "tail"] => Ok(Cmd::LogTail { lines: DEFAULT_TAIL }),
+        ["log", "tail"] => Ok(Cmd::LogTail {
+            lines: DEFAULT_TAIL,
+        }),
         ["log", "tail", n] => n
             .parse()
             .ok()
             .filter(|n| *n > 0)
             .map(|lines| Cmd::LogTail { lines })
             .ok_or_else(|| format!("log tail wants a whole number above 0, got {n}")),
-        ["log", "export", to] if !to.starts_with('-') => Ok(Cmd::LogExport { to: PathBuf::from(to) }),
+        ["log", "export", to] if !to.starts_with('-') => Ok(Cmd::LogExport {
+            to: PathBuf::from(to),
+        }),
         ["log", "level"] => Ok(Cmd::LogLevel { spec: None }),
         ["log", "level", spec] if !spec.starts_with('-') => Ok(Cmd::LogLevel {
             spec: Some(spec.to_string()),
@@ -253,10 +300,18 @@ mod tests {
             })
         );
         assert_eq!(p(&["log", "tail", "20"]), Ok(Cmd::LogTail { lines: 20 }));
-        assert_eq!(p(&["log", "level", "debug"]), Ok(Cmd::LogLevel { spec: Some("debug".into()) }));
+        assert_eq!(
+            p(&["log", "level", "debug"]),
+            Ok(Cmd::LogLevel {
+                spec: Some("debug".into())
+            })
+        );
         assert_eq!(
             p(&["config", "set", "volume", "40"]),
-            Ok(Cmd::ConfigSet { key: "volume".into(), value: "40".into() })
+            Ok(Cmd::ConfigSet {
+                key: "volume".into(),
+                value: "40".into()
+            })
         );
         assert_eq!(p(&["config", "export"]), Ok(Cmd::ConfigExport));
         assert_eq!(p(&[]), Ok(Cmd::Window { script: None }));
@@ -279,11 +334,21 @@ mod tests {
     fn play_next_takes_two_ids_and_its_flags() {
         assert_eq!(
             p(&["play", "next", "a", "b", "--no-preload", "--seconds", "3"]),
-            Ok(Cmd::PlayNext { first: "a".into(), next: "b".into(), seconds: 3, preload: false })
+            Ok(Cmd::PlayNext {
+                first: "a".into(),
+                next: "b".into(),
+                seconds: 3,
+                preload: false
+            })
         );
         assert_eq!(
             p(&["play", "next", "a", "b"]),
-            Ok(Cmd::PlayNext { first: "a".into(), next: "b".into(), seconds: PLAY_NEXT_SECONDS, preload: true })
+            Ok(Cmd::PlayNext {
+                first: "a".into(),
+                next: "b".into(),
+                seconds: PLAY_NEXT_SECONDS,
+                preload: true
+            })
         );
         assert!(p(&["play", "next", "a"]).is_err());
         assert!(p(&["play", "next", "a", "b", "--seconds", "0"]).is_err());

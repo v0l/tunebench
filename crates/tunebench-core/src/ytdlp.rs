@@ -74,7 +74,11 @@ pub const FORMAT: &str = "bestaudio[acodec=opus]/bestaudio";
 pub const VIDEO_FORMAT: &str = "b*[protocol*=m3u8]/b*[vcodec!=none][acodec!=none]";
 
 pub fn format_for(mode: Mode) -> &'static str {
-    if mode.is_video() { VIDEO_FORMAT } else { FORMAT }
+    if mode.is_video() {
+        VIDEO_FORMAT
+    } else {
+        FORMAT
+    }
 }
 
 pub fn args(video_id: &str, mode: Mode) -> Vec<String> {
@@ -157,8 +161,14 @@ fn run(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| ResolveError::Missing(e.to_string()))?;
-    let mut stdout = child.stdout.take().ok_or(ResolveError::Bad("no stdout".into()))?;
-    let mut stderr = child.stderr.take().ok_or(ResolveError::Bad("no stderr".into()))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or(ResolveError::Bad("no stdout".into()))?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or(ResolveError::Bad("no stderr".into()))?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut out = String::new();
@@ -179,9 +189,7 @@ fn run(
             deadline: deadline.describe(),
         });
     };
-    let status = child
-        .wait()
-        .map_err(|e| ResolveError::Bad(e.to_string()))?;
+    let status = child.wait().map_err(|e| ResolveError::Bad(e.to_string()))?;
     if !status.success() {
         return Err(classify(&errs, status.code()));
     }
@@ -288,14 +296,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.expires_ms, Some(1_797_439_163_000));
-        let r = parse("x", Mode::Audio, r#"{"id":"x","url":"https://e.invalid/v?noexpire=5"}"#).unwrap();
+        let r = parse(
+            "x",
+            Mode::Audio,
+            r#"{"id":"x","url":"https://e.invalid/v?noexpire=5"}"#,
+        )
+        .unwrap();
         assert_eq!(r.expires_ms, None);
     }
 
     #[test]
     fn a_refused_open_is_told_apart_from_other_player_errors() {
-        assert!(open_was_refused("Open failed: Server returned 403 Forbidden (access denied)"));
-        assert!(!open_was_refused("Open failed: Invalid data found when processing input"));
+        assert!(open_was_refused(
+            "Open failed: Server returned 403 Forbidden (access denied)"
+        ));
+        assert!(!open_was_refused(
+            "Open failed: Invalid data found when processing input"
+        ));
     }
 
     #[test]
@@ -340,7 +357,11 @@ mod tests {
     #[test]
     fn a_video_answer_with_no_video_codec_is_not_a_picture() {
         let line = r#"{"id":"x","url":"https://e.invalid/a","vcodec":"none"}"#;
-        assert!(!parse("x", Mode::Video { height: None }, line).unwrap().picture);
+        assert!(
+            !parse("x", Mode::Video { height: None }, line)
+                .unwrap()
+                .picture
+        );
     }
 
     #[test]
@@ -367,13 +388,22 @@ mod tests {
         let deadline = Deadline::from_history(&[Duration::from_millis(50)]);
         let started = Instant::now();
         let r = resolve_with(&fake.to_string_lossy(), "x", Mode::Audio, &deadline);
-        assert!(matches!(r.result, Err(ResolveError::Hung { .. })), "{:?}", r.result);
+        assert!(
+            matches!(r.result, Err(ResolveError::Hung { .. })),
+            "{:?}",
+            r.result
+        );
         assert!(started.elapsed() < Duration::from_secs(30));
     }
 
     #[test]
     fn a_missing_program_is_not_an_unavailable_video() {
-        let r = resolve_with("/nonexistent/yt-dlp", "x", Mode::Audio, &Deadline::from_history(&[]));
+        let r = resolve_with(
+            "/nonexistent/yt-dlp",
+            "x",
+            Mode::Audio,
+            &Deadline::from_history(&[]),
+        );
         let e = r.result.unwrap_err();
         assert!(matches!(e, ResolveError::Missing(_)), "{e:?}");
         assert!(!e.marks_unavailable());

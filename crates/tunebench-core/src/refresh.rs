@@ -176,7 +176,12 @@ mod tests {
 
     #[test]
     fn the_measured_interval_wins_over_the_cache_control_and_the_setting() {
-        let w = Wait::new(Some(ms(3_600_000)), Some(feed_max_age()), Some(ms(60_000)), None);
+        let w = Wait::new(
+            Some(ms(3_600_000)),
+            Some(feed_max_age()),
+            Some(ms(60_000)),
+            None,
+        );
         assert_eq!(w.waited(), ms(3_600_000));
     }
 }

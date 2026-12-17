@@ -33,7 +33,11 @@ pub fn lines(text: &str) -> Vec<Line<'_>> {
     let mut out: Vec<Line> = Vec::new();
     for l in text.split_inclusive('\n') {
         match stamp_ms(l) {
-            Some(at_ms) => out.push(Line { at_ms, bytes: l.len(), text: l }),
+            Some(at_ms) => out.push(Line {
+                at_ms,
+                bytes: l.len(),
+                text: l,
+            }),
             None => {
                 if let Some(last) = out.last_mut() {
                     last.bytes += l.len();
@@ -78,7 +82,11 @@ pub fn volume(text: &str) -> Option<Volume> {
         span,
         sessions: sessions.len(),
         bytes_per_line: bytes as f64 / ls.len() as f64,
-        lines_per_minute: if minutes > 0.0 { ls.len() as f64 / minutes } else { ls.len() as f64 },
+        lines_per_minute: if minutes > 0.0 {
+            ls.len() as f64 / minutes
+        } else {
+            ls.len() as f64
+        },
         largest_session_bytes: sessions.into_iter().max().unwrap_or(0),
         largest_minute_bytes: largest_minute,
     })

@@ -35,7 +35,11 @@ impl RotationPlan {
                 "rotate at {at} bytes (an hour at the largest measured minute, {} bytes), keep {} old files ({}; one day of use at the measured {:.1} lines per minute of {:.0} bytes); measured {} lines over {} s in {} sessions",
                 v.largest_minute_bytes,
                 self.keep.map(|k| k.to_string()).unwrap_or("all".into()),
-                if self.keep == self.derived_keep { "derived" } else { "set by log_keep_files" },
+                if self.keep == self.derived_keep {
+                    "derived"
+                } else {
+                    "set by log_keep_files"
+                },
                 v.lines_per_minute,
                 v.bytes_per_line,
                 v.lines,
@@ -44,7 +48,10 @@ impl RotationPlan {
             ),
             _ => format!(
                 "not rotated yet: the kept log spans {} s, under the one minute window the burst is measured over",
-                self.measured.as_ref().map(|v| v.span.as_secs()).unwrap_or(0)
+                self.measured
+                    .as_ref()
+                    .map(|v| v.span.as_secs())
+                    .unwrap_or(0)
             ),
         }
     }
@@ -137,10 +144,19 @@ impl LogLineFilter for Redacting {
 pub fn spec_from(env: Option<String>, stored: Option<String>) -> String {
     env.filter(|s| !s.trim().is_empty())
         .or(stored.filter(|s| !s.trim().is_empty()))
-        .unwrap_or_else(|| tunebench_core::config::Key::LogLevel.default_value().to_string())
+        .unwrap_or_else(|| {
+            tunebench_core::config::Key::LogLevel
+                .default_value()
+                .to_string()
+        })
 }
 
-pub fn start(config_dir: &Path, stored_level: Option<String>, stored_keep: Option<usize>, console: Duplicate) -> Result<RotationPlan, String> {
+pub fn start(
+    config_dir: &Path,
+    stored_level: Option<String>,
+    stored_keep: Option<usize>,
+    console: Duplicate,
+) -> Result<RotationPlan, String> {
     let spec = spec_from(std::env::var(LEVEL_VAR).ok(), stored_level);
     let spec = LogSpecification::parse(&spec)
         .or_else(|_| LogSpecification::parse(tunebench_core::config::Key::LogLevel.default_value()))
@@ -154,7 +170,11 @@ pub fn start(config_dir: &Path, stored_level: Option<String>, stored_keep: Optio
             .suppress_timestamp(),
     );
     let logger = match (rotation.rotate_at, rotation.keep) {
-        (Some(at), Some(keep)) => logger.rotate(Criterion::Size(at), Naming::Numbers, Cleanup::KeepLogFiles(keep)),
+        (Some(at), Some(keep)) => logger.rotate(
+            Criterion::Size(at),
+            Naming::Numbers,
+            Cleanup::KeepLogFiles(keep),
+        ),
         _ => logger.rotate(Criterion::Size(u64::MAX), Naming::Numbers, Cleanup::Never),
     };
     let handle = logger
@@ -199,7 +219,10 @@ fn install_panic_hook() {
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
         let bt = std::backtrace::Backtrace::force_capture();
-        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
         log::error!("crash in thread {thread:?} at {where_}: {cause}\n{bt}");
         flush();
         eprintln!(
@@ -236,7 +259,8 @@ pub fn startup_block(config_dir: &Path, store: &tunebench_core::Store, cmd: &str
     log::info!("store {}", store.path().display());
     log::info!("log folder {}", dir(config_dir).display());
     for k in tunebench_core::config::ALL {
-        let v = tunebench_core::config::get(store, k).unwrap_or_else(|e| format!("unreadable: {e}"));
+        let v =
+            tunebench_core::config::get(store, k).unwrap_or_else(|e| format!("unreadable: {e}"));
         let shown = if k == tunebench_core::config::Key::ImportPath && !v.is_empty() {
             Path::new(&v)
                 .file_name()
@@ -269,7 +293,11 @@ pub fn audio_devices() {
         "audio output: {} ({} devices listed{})",
         chosen.as_deref().unwrap_or("system default"),
         devices.len(),
-        if crate::sound::null_output() { ", null sink on" } else { "" }
+        if crate::sound::null_output() {
+            ", null sink on"
+        } else {
+            ""
+        }
     );
     for d in devices {
         log::debug!("audio device {} ({})", d.name, d.id);
@@ -300,7 +328,10 @@ mod tests {
 
     #[test]
     fn the_level_comes_from_the_environment_then_the_store_then_the_default() {
-        assert_eq!(spec_from(Some("debug".into()), Some("warn".into())), "debug");
+        assert_eq!(
+            spec_from(Some("debug".into()), Some("warn".into())),
+            "debug"
+        );
         assert_eq!(spec_from(Some(" ".into()), Some("warn".into())), "warn");
         assert_eq!(spec_from(None, None), "info");
     }
