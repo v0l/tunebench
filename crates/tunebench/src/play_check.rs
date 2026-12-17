@@ -167,11 +167,28 @@ pub fn play_video(
     let (mut player, _, _, sound, picture) = open_mode(&store, video_id, mode, Duration::ZERO, tick)?;
     describe_open(if video { "video" } else { "audio only" }, &player, sound, picture);
     let listen = Duration::from_secs(seconds);
+    let mut last_report = Duration::ZERO;
     while player.position() < listen {
         for ev in player.poll() {
-            if let PlayerEvent::Failed(e) = ev {
-                return Err(redact_urls(&e));
+            match ev {
+                PlayerEvent::Failed(e) => return Err(redact_urls(&e)),
+                PlayerEvent::Ended => {
+                    println!("ended at {} ms of a {} s listen", player.position().as_millis(), seconds);
+                    return Ok(());
+                }
+                _ => {}
             }
+        }
+        if player.position() >= last_report + Duration::from_secs(2) {
+            last_report = player.position();
+            let rd = player.reading();
+            println!(
+                "  at {} ms: frames {}, decoded_to_end {}, underruns {}",
+                rd.position.as_millis(),
+                rd.frames_shown,
+                player.decoded_to_end(),
+                rd.underruns
+            );
         }
         std::thread::sleep(tick);
     }
