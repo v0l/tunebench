@@ -3,18 +3,19 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::mode::Mode;
 use crate::timing::Deadline;
 use crate::ytdlp::{self, Resolved, Run};
 
 pub trait Resolver: Send + Sync + 'static {
-    fn resolve(&self, video_id: &str, deadline: &Deadline) -> Run;
+    fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run;
 }
 
 pub struct YtDlp;
 
 impl Resolver for YtDlp {
-    fn resolve(&self, video_id: &str, deadline: &Deadline) -> Run {
-        ytdlp::resolve(video_id, deadline)
+    fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
+        ytdlp::resolve(video_id, mode, deadline)
     }
 }
 
@@ -44,6 +45,7 @@ pub struct Preloader<R: Resolver> {
     resolver: Arc<R>,
     wanted: Option<String>,
     slot: Slot,
+    mode: Mode,
     in_flight: Arc<AtomicBool>,
 }
 
@@ -53,8 +55,20 @@ impl<R: Resolver> Preloader<R> {
             resolver: Arc::new(resolver),
             wanted: None,
             slot: Slot::Empty,
+            mode: Mode::Audio,
             in_flight: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub fn set_mode(&mut self, mode: Mode) {
+        if !self.mode.same_kind(mode) {
+            self.slot = Slot::Empty;
+        }
+        self.mode = mode;
     }
 
     pub fn want(&mut self, video_id: Option<&str>) {
@@ -103,8 +117,9 @@ impl<R: Resolver> Preloader<R> {
         let flag = Arc::clone(&self.in_flight);
         let deadline = deadline.clone();
         let target = id.clone();
+        let mode = self.mode;
         std::thread::spawn(move || {
-            let run = resolver.resolve(&target, &deadline);
+            let run = resolver.resolve(&target, mode, &deadline);
             flag.store(false, Ordering::Release);
             let _ = tx.send(run);
         });
@@ -135,6 +150,17 @@ impl<R: Resolver> Preloader<R> {
         }
     }
 
+    pub fn acquire_as(&mut self, video_id: &str, mode: Mode, deadline: &Deadline) -> (Receiver<Run>, bool) {
+        let (tx, rx) = channel();
+        let resolver = Arc::clone(&self.resolver);
+        let deadline = deadline.clone();
+        let id = video_id.to_string();
+        std::thread::spawn(move || {
+            let _ = tx.send(resolver.resolve(&id, mode, &deadline));
+        });
+        (rx, false)
+    }
+
     pub fn acquire(&mut self, video_id: &str, deadline: &Deadline, now_ms: i64) -> (Receiver<Run>, bool) {
         let (tx, rx) = channel();
         if let Some(run) = self.take(video_id, now_ms) {
@@ -144,8 +170,9 @@ impl<R: Resolver> Preloader<R> {
         let resolver = Arc::clone(&self.resolver);
         let deadline = deadline.clone();
         let id = video_id.to_string();
+        let mode = self.mode;
         std::thread::spawn(move || {
-            let _ = tx.send(resolver.resolve(&id, &deadline));
+            let _ = tx.send(resolver.resolve(&id, mode, &deadline));
         });
         (rx, false)
     }
@@ -165,7 +192,7 @@ mod tests {
     }
 
     impl Resolver for Fake {
-        fn resolve(&self, video_id: &str, _: &Deadline) -> Run {
+        fn resolve(&self, video_id: &str, _: Mode, _: &Deadline) -> Run {
             self.calls.lock().unwrap().push(video_id.to_string());
             Run {
                 result: Ok(Resolved {
@@ -182,6 +209,7 @@ mod tests {
                     channels: None,
                     headers: vec![],
                     expires_ms: *self.expires_ms.lock().unwrap(),
+                    picture: false,
                 }),
                 took: self.took,
             }
@@ -294,7 +322,7 @@ mod tests {
     fn a_failed_preload_is_not_retried_for_the_same_track() {
         struct Bad(Arc<Mutex<u32>>);
         impl Resolver for Bad {
-            fn resolve(&self, _: &str, _: &Deadline) -> Run {
+            fn resolve(&self, _: &str, _: Mode, _: &Deadline) -> Run {
                 *self.0.lock().unwrap() += 1;
                 Run {
                     result: Err(ytdlp::ResolveError::Bad("x".into())),

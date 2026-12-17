@@ -684,6 +684,14 @@ impl Ui {
             let (kind, took, ok) = match m {
                 Measured::Resolve(t, ok) => (Kind::Resolve, t, ok),
                 Measured::FirstSound(t, ok) => (Kind::FirstSound, t, ok),
+                Measured::FirstPicture(t) => {
+                    log::info!("first picture {} ms", t.as_millis());
+                    continue;
+                }
+                Measured::Switch(t) => {
+                    log::info!("mode switch gap {} ms", t.as_millis());
+                    continue;
+                }
             };
             if let Err(e) = self.app.store.record_timing(kind, now_ms(), took, ok) {
                 log::warn!("{e}");

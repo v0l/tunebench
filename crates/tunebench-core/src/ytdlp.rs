@@ -2,6 +2,7 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::mode::Mode;
 use crate::timing::Deadline;
 
 pub const PROGRAM: &str = "yt-dlp";
@@ -22,6 +23,7 @@ pub struct Resolved {
     pub channels: Option<u32>,
     pub headers: Vec<(String, String)>,
     pub expires_ms: Option<i64>,
+    pub picture: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,16 +69,21 @@ pub fn program() -> String {
 }
 
 pub const FORMAT: &str = "bestaudio[acodec=opus]/bestaudio";
+pub const VIDEO_FORMAT: &str = "b*[protocol*=m3u8]/b*[vcodec!=none][acodec!=none]";
 
-pub fn args(video_id: &str) -> Vec<String> {
+pub fn format_for(mode: Mode) -> &'static str {
+    if mode.is_video() { VIDEO_FORMAT } else { FORMAT }
+}
+
+pub fn args(video_id: &str, mode: Mode) -> Vec<String> {
     [
         "--no-warnings",
         "--no-playlist",
         "--ignore-config",
         "-f",
-        FORMAT,
+        format_for(mode),
         "--print",
-        "%(.{id,url,duration,uploader,channel_id,format_id,ext,acodec,abr,asr,audio_channels,http_headers})j",
+        "%(.{id,url,manifest_url,vcodec,height,duration,uploader,channel_id,format_id,ext,acodec,abr,asr,audio_channels,http_headers})j",
         "--",
     ]
     .iter()
@@ -98,14 +105,14 @@ pub struct Run {
     pub took: Duration,
 }
 
-pub fn resolve(video_id: &str, deadline: &Deadline) -> Run {
-    resolve_with(&program(), video_id, deadline)
+pub fn resolve(video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
+    resolve_with(&program(), video_id, mode, deadline)
 }
 
-pub fn resolve_with(program: &str, video_id: &str, deadline: &Deadline) -> Run {
+pub fn resolve_with(program: &str, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
     let span = crate::span::Span::start(format!("resolve {video_id}"));
     let started = Instant::now();
-    let result = run(program, video_id, deadline, started);
+    let result = run(program, video_id, mode, deadline, started);
     match &result {
         Ok(r) => span.ok(&format!(
             "{} {} {} Hz {} ch",
@@ -125,11 +132,12 @@ pub fn resolve_with(program: &str, video_id: &str, deadline: &Deadline) -> Run {
 fn run(
     program: &str,
     video_id: &str,
+    mode: Mode,
     deadline: &Deadline,
     started: Instant,
 ) -> Result<Resolved, ResolveError> {
     let mut child = Command::new(program)
-        .args(args(video_id))
+        .args(args(video_id, mode))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -163,7 +171,7 @@ fn run(
     if !status.success() {
         return Err(classify(&errs, status.code()));
     }
-    parse(video_id, &out)
+    parse(video_id, mode, &out)
 }
 
 pub fn classify(stderr: &str, code: Option<i32>) -> ResolveError {
@@ -189,7 +197,7 @@ fn query_param(url: &str, key: &str) -> Option<String> {
         .find_map(|(k, v)| (k == key).then(|| v.into_owned()))
 }
 
-pub fn parse(video_id: &str, stdout: &str) -> Result<Resolved, ResolveError> {
+pub fn parse(video_id: &str, mode: Mode, stdout: &str) -> Result<Resolved, ResolveError> {
     let line = stdout
         .lines()
         .find(|l| l.trim_start().starts_with('{'))
@@ -203,7 +211,11 @@ pub fn parse(video_id: &str, stdout: &str) -> Result<Resolved, ResolveError> {
             .map(str::to_string)
     };
     let n = |k: &str| v.get(k).and_then(|x| x.as_f64());
-    let url = s("url").ok_or_else(|| ResolveError::Bad("no stream url".into()))?;
+    let picture = mode.is_video() && s("vcodec").is_some();
+    let url = match (picture, s("manifest_url")) {
+        (true, Some(manifest)) => manifest,
+        _ => s("url").ok_or_else(|| ResolveError::Bad("no stream url".into()))?,
+    };
     if url.contains(".m3u8") && s("ext").as_deref() == Some("mp4") {
         log::info!("{video_id}: stream is a manifest, handing it to the player as is");
     }
@@ -234,6 +246,7 @@ pub fn parse(video_id: &str, stdout: &str) -> Result<Resolved, ResolveError> {
         sample_rate: n("asr").map(|r| r as u32),
         channels: n("audio_channels").map(|c| c as u32),
         headers,
+        picture,
     })
 }
 
@@ -245,7 +258,7 @@ mod tests {
 
     #[test]
     fn opus_is_asked_for_first_and_any_best_audio_is_the_fallback() {
-        let a = args("x");
+        let a = args("x", Mode::Audio);
         let f = a.iter().position(|x| x == "-f").unwrap();
         let (first, fallback) = a[f + 1].split_once('/').unwrap();
         assert_eq!(first, "bestaudio[acodec=opus]");
@@ -256,11 +269,12 @@ mod tests {
     fn the_expiry_is_read_from_the_query_whatever_its_position() {
         let r = parse(
             "x",
+            Mode::Audio,
             r#"{"id":"x","url":"https://e.invalid/v?a=1&expire=1797439163&b=2"}"#,
         )
         .unwrap();
         assert_eq!(r.expires_ms, Some(1_797_439_163_000));
-        let r = parse("x", r#"{"id":"x","url":"https://e.invalid/v?noexpire=5"}"#).unwrap();
+        let r = parse("x", Mode::Audio, r#"{"id":"x","url":"https://e.invalid/v?noexpire=5"}"#).unwrap();
         assert_eq!(r.expires_ms, None);
     }
 
@@ -272,7 +286,7 @@ mod tests {
 
     #[test]
     fn the_print_line_gives_the_stream_and_its_format() {
-        let r = parse("vid00000001", OUT).unwrap();
+        let r = parse("vid00000001", Mode::Audio, OUT).unwrap();
         assert_eq!(r.video_id, "vid00000001");
         assert_eq!(r.duration, Some(Duration::from_secs(296)));
         assert_eq!(r.codec.as_deref(), Some("opus"));
@@ -295,14 +309,35 @@ mod tests {
     }
 
     #[test]
+    fn video_mode_asks_for_a_muxed_manifest_and_uses_its_link() {
+        let a = args("x", Mode::Video { height: Some(450) });
+        let f = a.iter().position(|x| x == "-f").unwrap();
+        assert_eq!(a[f + 1], VIDEO_FORMAT);
+        assert!(!VIDEO_FORMAT.contains("height"));
+        let line = r#"{"id":"x","url":"https://e.invalid/v.m3u8","manifest_url":"https://e.invalid/master.m3u8","vcodec":"avc1","height":720}"#;
+        let r = parse("x", Mode::Video { height: None }, line).unwrap();
+        assert!(r.picture);
+        assert_eq!(r.url, "https://e.invalid/master.m3u8");
+        let r = parse("x", Mode::Audio, line).unwrap();
+        assert!(!r.picture);
+        assert_eq!(r.url, "https://e.invalid/v.m3u8");
+    }
+
+    #[test]
+    fn a_video_answer_with_no_video_codec_is_not_a_picture() {
+        let line = r#"{"id":"x","url":"https://e.invalid/a","vcodec":"none"}"#;
+        assert!(!parse("x", Mode::Video { height: None }, line).unwrap().picture);
+    }
+
+    #[test]
     fn output_without_json_or_url_is_not_a_stream() {
-        assert!(parse("x", "").is_err());
-        assert!(parse("x", r#"{"id":"x"}"#).is_err());
+        assert!(parse("x", Mode::Audio, "").is_err());
+        assert!(parse("x", Mode::Audio, r#"{"id":"x"}"#).is_err());
     }
 
     #[test]
     fn the_video_id_is_passed_after_a_double_dash() {
-        let a = args("-abcdefghij");
+        let a = args("-abcdefghij", Mode::Audio);
         let dd = a.iter().position(|x| x == "--").unwrap();
         assert_eq!(a[dd + 1], "https://www.youtube.com/watch?v=-abcdefghij");
     }
@@ -317,14 +352,14 @@ mod tests {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let deadline = Deadline::from_history(&[Duration::from_millis(50)]);
         let started = Instant::now();
-        let r = resolve_with(&fake.to_string_lossy(), "x", &deadline);
+        let r = resolve_with(&fake.to_string_lossy(), "x", Mode::Audio, &deadline);
         assert!(matches!(r.result, Err(ResolveError::Hung { .. })), "{:?}", r.result);
         assert!(started.elapsed() < Duration::from_secs(30));
     }
 
     #[test]
     fn a_missing_program_is_not_an_unavailable_video() {
-        let r = resolve_with("/nonexistent/yt-dlp", "x", &Deadline::from_history(&[]));
+        let r = resolve_with("/nonexistent/yt-dlp", "x", Mode::Audio, &Deadline::from_history(&[]));
         let e = r.result.unwrap_err();
         assert!(matches!(e, ResolveError::Missing(_)), "{e:?}");
         assert!(!e.marks_unavailable());

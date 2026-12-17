@@ -8,6 +8,7 @@ pub enum Cmd {
     DbCheck,
     PlayCheck { video_id: String, seconds: Option<u64>, from: Option<u64> },
     PlayNext { first: String, next: String, seconds: u64, preload: bool },
+    PlayVideo { video_id: String, audio_only: bool, area: Option<u32>, seconds: u64, switch: bool },
     Import { file: PathBuf },
     Refresh,
     Window { script: Option<String> },
@@ -42,6 +43,10 @@ pub const USAGE: &str = "usage:
   tunebench play check <video id> [--seconds N] [--from N]
       headless: resolve and play the track to a null sink (from N seconds in), report
       time to first sound, the playback clock and whether the end was reached
+  tunebench play video <video id> [--audio-only] [--area HEIGHT_PX] [--seconds N] [--switch]
+      headless: resolve and play with the picture (or audio only) to a null sink, report time to
+      first picture and first sound, the variant chosen for the area, and with --switch re-open
+      in the other mode at the current position and report the gap
   tunebench play next <first id> <next id> [--seconds N] [--no-preload]
       headless: play the first track N seconds (default 10) to a null sink, then advance to
       the next and report the time to its first sound, with the resolve preloaded or not
@@ -108,6 +113,27 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
                 seconds,
                 from,
             })
+        }
+        ["play", "video", id, rest @ ..] if video_id_ok(id) => {
+            let (mut audio_only, mut switch, mut area, mut seconds) = (false, false, None, PLAY_NEXT_SECONDS);
+            let mut it = rest.iter();
+            while let Some(flag) = it.next() {
+                let mut number = |it: &mut std::slice::Iter<&str>| -> Result<u64, String> {
+                    let n = it.next().ok_or_else(|| format!("{flag} wants a number"))?;
+                    n.parse::<u64>()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| format!("{flag} wants a whole number above 0, got {n}"))
+                };
+                match *flag {
+                    "--audio-only" if !audio_only => audio_only = true,
+                    "--switch" if !switch => switch = true,
+                    "--area" if area.is_none() => area = Some(number(&mut it)? as u32),
+                    "--seconds" => seconds = number(&mut it)?,
+                    other => return Err(format!("unknown play video argument: {other}")),
+                }
+            }
+            Ok(Cmd::PlayVideo { video_id: id.to_string(), audio_only, area, seconds, switch })
         }
         ["play", "next", first, next, rest @ ..] if video_id_ok(first) && video_id_ok(next) => {
             let mut seconds = None;

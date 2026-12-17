@@ -81,7 +81,7 @@ fn check_in(dir: &std::path::Path, subscriptions: &std::path::Path, all: bool) -
     let Some(t) = queue.first() else {
         return Err("no track to resolve: every feed was empty or failed".into());
     };
-    let run = ytdlp::resolve(&t.video_id, &deadline);
+    let run = ytdlp::resolve(&t.video_id, tunebench_core::mode::Mode::Audio, &deadline);
     store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
     match run.result {
         Ok(r) => {

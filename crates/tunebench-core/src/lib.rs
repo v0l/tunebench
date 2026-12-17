@@ -3,6 +3,7 @@ pub mod feed;
 pub mod import;
 pub mod logvolume;
 pub mod migrations;
+pub mod mode;
 pub mod net;
 pub mod paths;
 pub mod preload;

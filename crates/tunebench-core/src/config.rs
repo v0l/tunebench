@@ -11,9 +11,10 @@ pub enum Key {
     LogKeepFiles,
     RefreshIntervalMinutes,
     Theme,
+    PlayerVideo,
 }
 
-pub const ALL: [Key; 7] = [
+pub const ALL: [Key; 8] = [
     Key::Volume,
     Key::AudioOutput,
     Key::ImportPath,
@@ -21,6 +22,7 @@ pub const ALL: [Key; 7] = [
     Key::LogKeepFiles,
     Key::RefreshIntervalMinutes,
     Key::Theme,
+    Key::PlayerVideo,
 ];
 
 pub const THEMES: [&str; 5] = ["cinema", "flat", "neon", "daylight", "compact"];
@@ -39,6 +41,7 @@ impl Key {
             Key::LogKeepFiles => "log_keep_files",
             Key::RefreshIntervalMinutes => "refresh_interval_minutes",
             Key::Theme => "theme",
+            Key::PlayerVideo => "player.video",
         }
     }
 
@@ -51,6 +54,7 @@ impl Key {
             Key::LogKeepFiles => "rotated log files to keep; empty means derived from the measured log (see tunebench log stats)",
             Key::RefreshIntervalMinutes => "minutes to wait between refreshes when no upload rate is measured yet; the feeds Cache-Control max-age wins when it says less, and the length of the last refresh keeps a slow refresh from overlapping",
             Key::Theme => "colour theme: cinema, flat, neon, daylight or compact",
+            Key::PlayerVideo => "play the video with the sound, true by default; false plays audio only, which saves bandwidth and starts faster",
         }
     }
 
@@ -61,6 +65,7 @@ impl Key {
             Key::LogLevel => "info".to_string(),
             Key::RefreshIntervalMinutes => crate::refresh::DEFAULT_REFRESH_MINUTES.to_string(),
             Key::Theme => THEMES[0].to_string(),
+            Key::PlayerVideo => "true".to_string(),
         }
     }
 
@@ -90,6 +95,10 @@ impl Key {
                 .map(|_| ())
                 .ok_or_else(|| format!("log_keep_files wants a whole number above 0, or empty for the measured value, got {value:?}")),
             Key::AudioOutput | Key::ImportPath => Ok(()),
+            Key::PlayerVideo => match value {
+                "true" | "false" => Ok(()),
+                _ => Err(format!("player.video wants true or false, got {value:?}")),
+            },
             Key::Theme if THEMES.contains(&value) => Ok(()),
             Key::Theme => Err(format!(
                 "theme wants one of {}, got {value:?}",

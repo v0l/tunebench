@@ -98,6 +98,18 @@ pub trait Playback {
     fn position_ms(&self) -> i64;
     fn poll(&mut self) -> Vec<PlaybackEvent>;
     fn preload(&mut self, _next: Option<&str>) {}
+    fn set_video(&mut self, _on: bool) {}
+    fn set_area_height(&mut self, _px: Option<u32>) {}
+    fn take_picture(&mut self) -> Option<Picture> {
+        None
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +118,7 @@ pub enum PlaybackEvent {
     Ended,
     Failed { unavailable: bool, reason: String },
     Duration(i64),
+    Notice(String),
 }
 
 pub fn write_atomically(path: &std::path::Path, text: &str) -> Result<(), String> {
@@ -359,6 +372,7 @@ impl<P: Playback> App<P> {
         for ev in self.player.poll() {
             match ev {
                 PlaybackEvent::Started => {}
+                PlaybackEvent::Notice(text) => self.toasts.push(text),
                 PlaybackEvent::Duration(ms) => {
                     if let Some(id) = self.current_id() {
                         self.store.set_duration(&id, ms)?;

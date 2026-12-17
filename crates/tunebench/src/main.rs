@@ -5,6 +5,7 @@ mod logging;
 mod play_check;
 mod playback;
 mod player;
+mod picture;
 mod window;
 
 use std::process::ExitCode;
@@ -29,6 +30,7 @@ fn describe(cmd: &Cmd) -> &'static str {
         Cmd::DbCheck => "db check",
         Cmd::PlayCheck { .. } => "play check",
         Cmd::PlayNext { .. } => "play next",
+        Cmd::PlayVideo { .. } => "play video",
         Cmd::Import { .. } => "import",
         Cmd::Refresh => "refresh",
         Cmd::Window { script: None } => "window",
@@ -101,6 +103,13 @@ fn run(cmd: Cmd) -> Result<(), String> {
             seconds,
             from,
         } => play_check::play_check(&video_id, seconds, from),
+        Cmd::PlayVideo {
+            video_id,
+            audio_only,
+            area,
+            seconds,
+            switch,
+        } => play_check::play_video(&video_id, audio_only, area, seconds, switch),
         Cmd::PlayNext {
             first,
             next,
