@@ -21,7 +21,7 @@ impl Resolver for YtDlp {
 enum Slot {
     Empty,
     Flying { video_id: String, rx: Receiver<Run> },
-    Ready { video_id: String, resolved: Resolved, took: Duration },
+    Ready { video_id: String, resolved: Box<Resolved>, took: Duration },
     Failed { video_id: String },
 }
 
@@ -84,7 +84,7 @@ impl<R: Resolver> Preloader<R> {
             self.slot = match run.result {
                 Ok(resolved) => Slot::Ready {
                     video_id,
-                    resolved,
+                    resolved: Box::new(resolved),
                     took: run.took,
                 },
                 Err(e) => {
@@ -122,7 +122,7 @@ impl<R: Resolver> Preloader<R> {
         if time_left_covers_a_resolve(resolved.expires_ms, now_ms, took) {
             log::debug!("{video_id}: using the preloaded link");
             Some(Run {
-                result: Ok(resolved),
+                result: Ok(*resolved),
                 took,
             })
         } else {

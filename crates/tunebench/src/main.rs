@@ -28,6 +28,7 @@ fn describe(cmd: &Cmd) -> &'static str {
         Cmd::Check { .. } => "check",
         Cmd::DbCheck => "db check",
         Cmd::PlayCheck { .. } => "play check",
+        Cmd::PlayNext { .. } => "play next",
         Cmd::Import { .. } => "import",
         Cmd::Refresh => "refresh",
         Cmd::Window { script: None } => "window",
@@ -100,6 +101,12 @@ fn run(cmd: Cmd) -> Result<(), String> {
             seconds,
             from,
         } => play_check::play_check(&video_id, seconds, from),
+        Cmd::PlayNext {
+            first,
+            next,
+            seconds,
+            preload,
+        } => play_check::play_next(&first, &next, seconds, preload),
         Cmd::Import { file } => checks::import_file(&file),
         Cmd::Refresh => checks::refresh(),
         Cmd::Window { script } => {

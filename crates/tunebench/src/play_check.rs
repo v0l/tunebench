@@ -4,6 +4,7 @@ use tunebench_core::store::Store;
 use tunebench_core::timing::{Deadline, Kind};
 use tunebench_core::ytdlp::{self, Resolved};
 use tunebench_core::now_ms;
+use tunebench_core::preload::{Preloader, YtDlp};
 use tunebench_core::redact::redact_urls;
 
 use crate::player::{Player, PlayerEvent};
@@ -89,6 +90,52 @@ fn wait_first_sound(
         }
         std::thread::sleep(tick);
     }
+}
+
+pub fn play_next(first: &str, next: &str, seconds: u64, preload: bool) -> Result<(), String> {
+    Player::set_null_output(true);
+    let store = Store::open_default()?;
+    let tick = poll_tick();
+    let resolve_deadline = store.deadline(Kind::Resolve)?;
+    let Started { mut player, .. } = start(&store, first, Duration::ZERO, tick)?;
+    let mut preloader = Preloader::new(YtDlp);
+    if preload {
+        preloader.want(Some(next));
+    }
+    let listen = Duration::from_secs(seconds);
+    while player.position() < listen {
+        player.poll();
+        preloader.poll(&resolve_deadline);
+        std::thread::sleep(tick);
+    }
+    println!(
+        "preload ready at the end of track 1: {}",
+        preloader.ready_id() == Some(next)
+    );
+    drop(player);
+    let advanced = Instant::now();
+    let (rx, hit) = preloader.acquire(next, &resolve_deadline, now_ms());
+    let run = rx.recv().map_err(|e| e.to_string())?;
+    let resolve_wait = advanced.elapsed();
+    let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;
+    println!(
+        "next track: preloaded {hit}, resolve took {} ms, waited {} ms for it, {} {}",
+        run.took.as_millis(),
+        resolve_wait.as_millis(),
+        resolved.container.as_deref().unwrap_or("?"),
+        resolved.codec.as_deref().unwrap_or("?"),
+    );
+    let opened = Instant::now();
+    let mut player = Player::open(&resolved.url, Duration::ZERO, 100)?;
+    let open_to_sound = wait_first_sound(&mut player, &store.deadline(Kind::FirstSound)?, opened, tick)
+        .map_err(|e| redact_urls(&e))?;
+    println!(
+        "next track first sound: {} ms after advance ({} ms resolve wait + {} ms open to sound)",
+        advanced.elapsed().as_millis(),
+        resolve_wait.as_millis(),
+        open_to_sound.as_millis()
+    );
+    Ok(())
 }
 
 pub fn play_check(video_id: &str, seconds: Option<u64>, from: Option<u64>) -> Result<(), String> {

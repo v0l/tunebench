@@ -7,6 +7,7 @@ pub enum Cmd {
     Check { subscriptions: PathBuf, all: bool },
     DbCheck,
     PlayCheck { video_id: String, seconds: Option<u64>, from: Option<u64> },
+    PlayNext { first: String, next: String, seconds: u64, preload: bool },
     Import { file: PathBuf },
     Refresh,
     Window { script: Option<String> },
@@ -41,6 +42,9 @@ pub const USAGE: &str = "usage:
   tunebench play check <video id> [--seconds N] [--from N]
       headless: resolve and play the track to a null sink (from N seconds in), report
       time to first sound, the playback clock and whether the end was reached
+  tunebench play next <first id> <next id> [--seconds N] [--no-preload]
+      headless: play the first track N seconds (default 10) to a null sink, then advance to
+      the next and report the time to its first sound, with the resolve preloaded or not
   tunebench log path
       print the log folder and the current log file
   tunebench log tail [N]
@@ -63,6 +67,7 @@ pub const USAGE: &str = "usage:
       read key = \"value\" lines into the store";
 
 pub const DEFAULT_TAIL: usize = 50;
+pub const PLAY_NEXT_SECONDS: u64 = 10;
 
 pub fn parse(args: &[String]) -> Result<Cmd, String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -102,6 +107,32 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
                 video_id: id.to_string(),
                 seconds,
                 from,
+            })
+        }
+        ["play", "next", first, next, rest @ ..] if video_id_ok(first) && video_id_ok(next) => {
+            let mut seconds = None;
+            let mut preload = true;
+            let mut it = rest.iter();
+            while let Some(flag) = it.next() {
+                match *flag {
+                    "--no-preload" if preload => preload = false,
+                    "--seconds" if seconds.is_none() => {
+                        let n = it.next().ok_or_else(|| format!("{flag} wants a number"))?;
+                        seconds = Some(
+                            n.parse::<u64>()
+                                .ok()
+                                .filter(|n| *n > 0)
+                                .ok_or_else(|| format!("{flag} wants a whole number above 0, got {n}"))?,
+                        );
+                    }
+                    other => return Err(format!("unknown play next argument: {other}")),
+                }
+            }
+            Ok(Cmd::PlayNext {
+                first: first.to_string(),
+                next: next.to_string(),
+                seconds: seconds.unwrap_or(PLAY_NEXT_SECONDS),
+                preload,
             })
         }
         ["import", file] if !file.starts_with('-') => Ok(Cmd::Import {
@@ -216,6 +247,20 @@ mod tests {
                 script: Some("key:space,quit".into())
             })
         );
+    }
+
+    #[test]
+    fn play_next_takes_two_ids_and_its_flags() {
+        assert_eq!(
+            p(&["play", "next", "a", "b", "--no-preload", "--seconds", "3"]),
+            Ok(Cmd::PlayNext { first: "a".into(), next: "b".into(), seconds: 3, preload: false })
+        );
+        assert_eq!(
+            p(&["play", "next", "a", "b"]),
+            Ok(Cmd::PlayNext { first: "a".into(), next: "b".into(), seconds: PLAY_NEXT_SECONDS, preload: true })
+        );
+        assert!(p(&["play", "next", "a"]).is_err());
+        assert!(p(&["play", "next", "a", "b", "--seconds", "0"]).is_err());
     }
 
     #[test]
