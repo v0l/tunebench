@@ -164,56 +164,6 @@ impl ListScroll {
     }
 }
 
-#[cfg(test)]
-mod waited_tests {
-    use super::waited;
-    use chrono::{TimeZone, Utc};
-
-    fn ms(y: i32, m: u32, d: u32, h: u32) -> i64 {
-        Utc.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().timestamp_millis()
-    }
-
-    #[test]
-    fn under_a_year_shows_days() {
-        let now = ms(2025, 6, 15, 12);
-        assert_eq!(waited(now - 364 * 86_400_000, now), "364 days ago");
-    }
-
-    #[test]
-    fn over_a_year_shows_the_date() {
-        let now = ms(2025, 6, 15, 12);
-        assert_eq!(waited(now - 366 * 86_400_000, now), "14 Jun 2024");
-    }
-
-    #[test]
-    fn exactly_one_year_still_shows_days() {
-        let now = ms(2025, 6, 15, 12);
-        assert_eq!(waited(ms(2024, 6, 15, 12), now), "365 days ago");
-        assert_eq!(waited(ms(2024, 6, 15, 11), now), "15 Jun 2024");
-    }
-
-    #[test]
-    fn leap_day_boundary() {
-        assert_eq!(waited(ms(2024, 2, 29, 12), ms(2025, 2, 28, 12)), "365 days ago");
-        assert_eq!(waited(ms(2024, 2, 29, 12), ms(2025, 3, 1, 12)), "29 Feb 2024");
-        assert_eq!(waited(ms(2024, 2, 28, 12), ms(2025, 2, 28, 12)), "366 days ago");
-        assert_eq!(waited(ms(2024, 2, 28, 11), ms(2025, 2, 28, 12)), "28 Feb 2024");
-    }
-
-    #[test]
-    fn future_shows_this_hour() {
-        let now = ms(2025, 6, 15, 12);
-        assert_eq!(waited(now + 5 * 3_600_000, now), "this hour");
-    }
-
-    #[test]
-    fn short_ages_unchanged() {
-        let now = ms(2025, 6, 15, 12);
-        assert_eq!(waited(now - 5 * 3_600_000, now), "5 h ago");
-        assert_eq!(waited(now - 3 * 86_400_000, now), "3 days ago");
-    }
-}
-
 pub struct Screen {
     list: ListScroll,
     gestures: Gestures,
@@ -692,4 +642,54 @@ fn hints(p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, bot
     let probe = hint_bar_layout(r, s, &items, full, 0.0);
     let l = hint_bar_layout(r, s, &items, full, bottom - probe.bar.h);
     hint_bar(p, s, &items, &l, 1.0);
+}
+
+#[cfg(test)]
+mod waited_tests {
+    use super::waited;
+    use chrono::{TimeZone, Utc};
+
+    fn ms(y: i32, m: u32, d: u32, h: u32) -> i64 {
+        Utc.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().timestamp_millis()
+    }
+
+    #[test]
+    fn under_a_year_shows_days() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(now - 364 * 86_400_000, now), "364 days ago");
+    }
+
+    #[test]
+    fn over_a_year_shows_the_date() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(now - 366 * 86_400_000, now), "14 Jun 2024");
+    }
+
+    #[test]
+    fn exactly_one_year_still_shows_days() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(ms(2024, 6, 15, 12), now), "365 days ago");
+        assert_eq!(waited(ms(2024, 6, 15, 11), now), "15 Jun 2024");
+    }
+
+    #[test]
+    fn leap_day_boundary() {
+        assert_eq!(waited(ms(2024, 2, 29, 12), ms(2025, 2, 28, 12)), "365 days ago");
+        assert_eq!(waited(ms(2024, 2, 29, 12), ms(2025, 3, 1, 12)), "29 Feb 2024");
+        assert_eq!(waited(ms(2024, 2, 28, 12), ms(2025, 2, 28, 12)), "366 days ago");
+        assert_eq!(waited(ms(2024, 2, 28, 11), ms(2025, 2, 28, 12)), "28 Feb 2024");
+    }
+
+    #[test]
+    fn future_shows_this_hour() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(now + 5 * 3_600_000, now), "this hour");
+    }
+
+    #[test]
+    fn short_ages_unchanged() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(now - 5 * 3_600_000, now), "5 h ago");
+        assert_eq!(waited(now - 3 * 86_400_000, now), "3 days ago");
+    }
 }
