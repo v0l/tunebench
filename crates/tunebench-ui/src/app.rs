@@ -26,7 +26,7 @@ pub enum Action {
     ToggleVideo,
 }
 
-pub const ALL_ACTIONS: [Action; 19] = [
+pub const ALL_ACTIONS: [Action; 20] = [
     Action::PlayPause,
     Action::Next,
     Action::Previous,
@@ -845,7 +845,7 @@ mod tests {
             Action::ExportLiked => 15,
             Action::OpenSettings => 16,
             Action::CycleTheme => 17,
-            Action::ToggleVideo => 18,
+            Action::ToggleVideo => 19,
         };
         let mut seen: Vec<usize> = ALL_ACTIONS.iter().map(|a| named(*a)).collect();
         seen.sort_unstable();

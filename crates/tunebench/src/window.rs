@@ -1095,6 +1095,9 @@ mod tests {
         let feed = tunebench_core::feed::Feed { channel_id: Some("UCaaaaaaaaaaaaaaaaaaaaaa".into()), title: None, max_age: None, entries: vec![entry] };
         u.app.store.apply_feed("UCaaaaaaaaaaaaaaaaaaaaaa", &feed, 0).unwrap();
         u.app.reload().unwrap();
+        for theme in ["cinema", "compact"] {
+        tunebench_core::config::set(&u.app.store, Key::Theme, theme).unwrap();
+        u.apply_theme();
         for (w, h) in [(1280u32, 800u32), (390, 844)] {
             let gpu = std::sync::Arc::new(glass_bench::Gpu::headless().unwrap());
             let mut r = Renderer::new(gpu).unwrap();
@@ -1105,7 +1108,8 @@ mod tests {
             assert!(hits.picture_area.is_some());
             r.render(&p).unwrap();
             let (pw, ph, rgba) = r.read_rgba().unwrap();
-            write_png(&std::path::Path::new(&out).join(format!("video_{w}x{h}.png")), pw, ph, &rgba).unwrap();
+            write_png(&std::path::Path::new(&out).join(format!("video_{theme}_{w}x{h}.png")), pw, ph, &rgba).unwrap();
+        }
         }
     }
 
