@@ -1,17 +1,26 @@
+<img src="assets/icon.svg" width="64" alt="">
+
 # tunebench
 
-A desktop app that plays the latest uploads of the YouTube channels you follow as one audio queue, oldest unheard first. Each track is marked listened once, when you move past it, and one like button collects the tracks you like into a Liked list.
+Plays the latest uploads of the YouTube channels you subscribe to as one queue, oldest unheard first. Each track is marked listened once, when you move past it. One like button collects the tracks you like into a Liked list you can play, unlike and export.
 
-No login: import your subscriptions once (a JSON list of channels, the Takeout `subscriptions.csv`, or an OPML file). Uploads come from each channel's public feed and audio is resolved with `yt-dlp`.
+There is no login, no cookies and no account API. You import your subscriptions once from a file, uploads come from each channel's public feed, and `yt-dlp` resolves the stream. Nothing is downloaded or stored.
 
-## Build
+Part of the [bench suite](https://github.com/v0l/bench-suite). Built on [lumina-video](https://github.com/v0l/lumina-video) for playback and [glass_bench](https://github.com/v0l/glass_bench) for the UI.
 
-```
-cargo build --release
-cargo nextest run --workspace
-```
+![tunebench](docs/screenshot.png)
 
-Needs `yt-dlp` on `PATH` and FFmpeg libraries for playback.
+The phone layout:
+
+<img src="docs/screenshot-phone.png" width="240" alt="tunebench at phone width">
+
+## Install
+
+Download a package from the [releases page](https://github.com/v0l/tunebench/releases): a `.deb` or tarball for Linux (x86_64 and arm64), a `.dmg` for macOS, an `.msi` or zip for Windows, or the signed APK for Android.
+
+tunebench needs [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on your `PATH`. The `.deb` depends on it. On macOS and Windows install it yourself.
+
+macOS builds are ad hoc signed and not notarised, so Gatekeeper asks you to allow the app the first time.
 
 ## Use
 
@@ -21,31 +30,77 @@ tunebench refresh
 tunebench
 ```
 
-Keys: Space play or pause, N or Right next (marks the track heard), P or Left previous, L like, Up and Down move the list cursor, Enter play the chosen row, Q queue, K liked, U unlike the chosen liked track, E export the Liked list to `liked.txt` beside the database, S settings, T next theme, Esc back, comma and full stop seek, minus and equals volume, M mute. `tunebench --help` lists the headless checks.
+`import` reads a JSON list of channels, the Google Takeout `subscriptions.csv`, or an OPML file. Settings has the channel list with a search box and a switch per channel, plus Import, Refresh, Audio output, volume and Appearance.
 
-Settings has the channel list with a search box and a switch per channel, Import (reads the file last given to `tunebench import`, or `subscriptions.json`, `.csv` or `.opml` in the data folder), Refresh now, mark everything older than a date as heard, retry unavailable tracks, the audio output, and Appearance with the theme picker (cinema, flat, neon, daylight or compact; compact shrinks rows, padding and rounding, not just colours). The chosen theme survives restarts and is stored as `theme`. The wait between refreshes follows the measured upload rate; with no uploads seen yet it is `refresh_interval_minutes` (default 15, the feeds' own `Cache-Control: max-age`), and the length of the last refresh only keeps a slow one from overlapping. A store with no channels switched on never refreshes: it says so and waits for an import or a switch.
+| Key | Action |
+|---|---|
+| Space | play or pause |
+| N or Right | next, marks the track heard |
+| P or Left | previous |
+| L | like |
+| K | open Liked |
+| U | unlike the chosen liked track |
+| E | export the Liked list |
+| Up, Down, Enter | move the list cursor, play the chosen row |
+| Q | back to the queue |
+| O | back to the playing track |
+| S | settings |
+| T | cycle the theme: cinema, flat, neon, daylight, compact |
+| V | switch between video and audio only |
+| M | mute |
+| `-` and `=` | volume down and up |
+| `,` and `.` | seek back and forward |
+
+The video is shown by default. V or the Settings switch plays audio only, which starts faster and uses less bandwidth.
+
+## Build
+
+```
+cargo build --release
+cargo test --workspace
+```
+
+FFmpeg development libraries are needed to build (`libavcodec-dev` and friends on Debian and Ubuntu, `brew install ffmpeg pkg-config` on macOS, `vcpkg install ffmpeg:x64-windows` on Windows), plus ALSA headers on Linux. CI builds on Linux, macOS and Windows.
+
+Android: `packaging/android/build.sh` builds the APK with `cargo-ndk` and no Gradle. `RELEASE=1` plus the `KEYSTORE`, `KEYSTORE_PASS`, `KEY_PASS` and `KEY_ALIAS` variables sign it.
 
 ## Data
 
-One SQLite file, `tunebench.db`, in `$XDG_CONFIG_HOME/tunebench` (or `~/.config/tunebench`). Set `TUNEBENCH_CONFIG_DIR` to use another directory. Tests and `cargo run` never open the real one unless `TUNEBENCH_ALLOW_REAL_CONFIG=1` is set.
+One SQLite file, `tunebench.db`, in `$XDG_CONFIG_HOME/tunebench` (or `~/.config/tunebench`). Set `TUNEBENCH_CONFIG_DIR` to use another folder. Tests and `cargo run` never open your real one unless `TUNEBENCH_ALLOW_REAL_CONFIG=1` is set.
 
-Settings live in that database and it is the source of truth. `tunebench config get|set|export|import` reads and changes them without the window; `config get` lists every key with its meaning. A file named `tunebench.toml.seed` in the data folder, in the `key = "value"` form that `config export` prints, is read once into an empty store on first start and then left alone; the app never writes it and never needs it.
+Settings live in that database and it is the source of truth. `tunebench config get|set|export|import` reads and changes them without the window, and `config get` lists every key with its meaning. A file called `tunebench.toml.seed` in the data folder, in the `key = "value"` form that `config export` prints, is read once into an empty store on first start and then left alone.
+
+## Headless commands
+
+Every feature can be checked without a window:
+
+```
+tunebench check subscriptions.csv      import into a temporary store, refresh, resolve one track
+tunebench play check <video id>        play to a null sink, report first sound and the clock
+tunebench play video <video id>        the same with the picture, in either mode
+tunebench play next <id> <id>          time the advance from one track to the next
+tunebench db check                     integrity check and what the store holds
+tunebench log tail                     the last lines of the log
+tunebench --script <steps>             drive the window and write screenshots
+```
+
+`tunebench --help` lists them all.
 
 ## Logs
 
-The log is in `logs/` in the data folder (`tunebench log path`) and is copied to the console (info and up for the window, warnings and up for commands). Rotation is derived from the log itself at each start (`tunebench log stats` prints the reading): a file rotates at one hour of the largest one minute burst measured in the kept files, and the number of rotated files kept is enough for one day at the measured lines per minute and bytes per line. The `log_keep_files` setting overrides the count; empty means the measured value. Until the kept log spans one minute nothing rotates. Set the level with `TUNEBENCH_LOG=debug` for one run or `tunebench log level debug` to keep it; both take per module specs like `info,lumina_video_core=debug`. `tunebench log tail [N]` and `tunebench log export <file>` read it back. Each run starts with the version, revision, platform, paths, settings, audio output and the rotation reading; a refresh that found new uploads or failed a feed logs its duration at INFO, a refresh with nothing to do logs it at DEBUG, as does the next refresh time; a crash logs its cause and a backtrace. Stream links are cut to their host and channel ids, names and handles are replaced by `[hidden]` before anything is written (`tests/logging.rs` sends a canary through every route).
+The log is in `logs/` in the data folder (`tunebench log path`) and is copied to the console. Set the level with `TUNEBENCH_LOG=debug` for one run or `tunebench log level debug` to keep it, per module if you like (`info,lumina_video_core=debug`). Rotation is derived from the log itself at each start, and `tunebench log stats` prints the reading. Tokens, URLs and channel names are redacted.
 
-The file part is [flexi_logger](https://crates.io/crates/flexi_logger) behind the `log` facade (lumina's `tracing` events reach it through tracing's `log` feature). Compared when picking, December 2026:
+## Releasing
 
-| crate | licence | last release | fits | adds |
-|---|---|---|---|---|
-| flexi_logger 0.32 | MIT or Apache 2.0 | 2026-12 | `log` facade, size rotation with cleanup, runtime level change, a line filter used for redaction, Linux, macOS, Windows, Android | jiff, thiserror with default features off |
-| log4rs 1.4 | MIT or Apache 2.0 | 2025-09 | `log` facade and size rotation, configured through a builder tree, no runtime spec parse, last release over a year old | anyhow, arc-swap, derive_more, fnv, thiserror and more |
-| tracing-appender 0.2 | MIT | 2026-12 | rotates by time only (minutely to daily), not by size, and needs `tracing-subscriber` with the app moved off `log` | crossbeam-channel, time, tracing-subscriber |
+A release is a pushed `v*` tag. CI builds every package and publishes them with `SHA256SUMS`.
 
-## Upload age
+1. Bump `version` in `Cargo.toml`, add `## [x.y.z] - YYYY-MM-DD` to `CHANGELOG.md`, run `cargo check --workspace --locked`, commit.
+2. Dry run: start the Release workflow by hand with the tag as input. It builds everything and publishes nothing.
+3. `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-Every upload age goes through `waited` in `crates/tunebench-ui/src/screen.rs`. Under one calendar year it reads `this hour`, `N h ago` or `N days ago`. Older than one calendar year (compared with chrono's month arithmetic, so leap days count right) it shows the full date, `12 Mar 2024`, because `Mar 2024` alone does not say which day it was published. On the phone the date leads the second line so a long channel name is cut before it. chrono (MIT or Apache 2.0) was already in the workspace.
+The Android job needs the secrets `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_PASSWORD` and `SIGNING_KEY_ALIAS`. A tag build with them missing fails on purpose.
+
+`scripts/check-pins.sh` checks that lumina-video, glass_bench and hwmedia each come from one pinned revision. `scripts/make-icons.py` regenerates the `.ico`, `.icns` and Linux icon from the same artwork as `assets/icon.svg`.
 
 ## Licence
 

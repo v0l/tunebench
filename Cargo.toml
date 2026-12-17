@@ -10,6 +10,8 @@ edition = "2024"
 version = "0.1.0"
 license = "MIT"
 publish = false
+repository = "https://github.com/v0l/tunebench"
+description = "Plays the latest uploads of the YouTube channels you subscribe to as one queue, oldest unheard first"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

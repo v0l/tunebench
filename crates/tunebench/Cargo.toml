@@ -4,6 +4,28 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+description.workspace = true
+
+[package.metadata.deb]
+name = "tunebench"
+maintainer = "v0l <kieran@harkin.me>"
+copyright = "v0l"
+license-file = ["../../LICENSE", "0"]
+section = "sound"
+priority = "optional"
+depends = "$auto, yt-dlp"
+extended-description = """\
+tunebench plays the latest uploads of the YouTube channels you subscribe to \
+as one queue, oldest unheard first. It marks each track listened once and \
+has one like button that collects the tracks you like. Subscriptions come \
+from an imported file, with no login."""
+assets = [
+    ["target/release/tunebench", "usr/bin/", "755"],
+    ["../../packaging/linux/tunebench.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/linux/tunebench.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["../../README.md", "usr/share/doc/tunebench/", "644"],
+]
 
 [lints]
 workspace = true

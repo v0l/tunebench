@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="tunebench"
+      Manufacturer="v0l"
+      Version="$(var.Version)"
+      UpgradeCode="7d5d0c2e-3a52-4f55-9a2f-6f0b5c8e1b43"
+      Scope="perMachine"
+      Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of tunebench is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="packaging\windows\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/v0l/tunebench" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="tunebench">
+        <Component Id="TunebenchApp" Guid="b6f6a1f0-6f0e-4d3e-8a4c-1d7b7a5d2e01">
+          <File Id="TunebenchExe" Source="$(var.BinDir)\tunebench.exe" KeyPath="yes" />
+          <Environment Id="TunebenchPath" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" Permanent="no" />
+        </Component>
+        <Component Id="TunebenchDocs" Guid="0c1f4a62-7b9e-4c8a-b1d5-3e2f9a6c4d02">
+          <File Id="ReadmeMd" Source="README.md" KeyPath="yes" />
+          <File Id="LicenseTxt" Source="LICENSE" Name="LICENSE.txt" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="TunebenchShortcut" Guid="e3a9d7b4-5c21-4f6e-9d08-7a4b1c2e3f03">
+        <Shortcut Id="TunebenchShortcutLink" Icon="AppIcon" Name="tunebench" Target="[#TunebenchExe]" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="Software\v0l\tunebench" Name="shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="tunebench" Level="1">
+      <ComponentRef Id="TunebenchApp" />
+      <ComponentRef Id="TunebenchDocs" />
+      <ComponentRef Id="TunebenchShortcut" />
+    </Feature>
+  </Package>
+</Wix>

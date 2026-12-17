@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=tunebench
+Comment=Play the latest uploads of your subscribed channels as one queue
+Exec=tunebench
+Icon=tunebench
+Terminal=false
+Categories=AudioVideo;Audio;Player;

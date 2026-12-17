@@ -1,21 +1,205 @@
-name: release
+name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag name used in the artifact names for a dry run"
+        description: "Tag to build (a dry run publishes nothing)"
         required: true
 
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  android:
+  check:
+    name: tag matches the version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Tag, Cargo version and CHANGELOG
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          cargo_version="$(grep -m1 '^version' Cargo.toml | sed -E 's/version *= *"([^"]+)"/\1/')"
+          [ "$version" = "$cargo_version" ] || { echo "tag $TAG does not match Cargo version $cargo_version"; exit 1; }
+          grep -q "^## \[${version}\]" CHANGELOG.md || { echo "CHANGELOG.md has no entry for ${version}"; exit 1; }
+
+  build:
+    name: ${{ matrix.target }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: tar.gz
+          - os: macos-15
+            target: aarch64-apple-darwin
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+    env:
+      VCPKGRS_DYNAMIC: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang libclang-dev \
+            libasound2-dev \
+            libavutil-dev libavformat-dev libavcodec-dev libavdevice-dev \
+            libavfilter-dev libswscale-dev libswresample-dev \
+            libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxkbcommon-dev libwayland-dev
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg pkg-config
+          prefix="$(brew --prefix ffmpeg)"
+          echo "PKG_CONFIG_PATH=${prefix}/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=${prefix}/lib:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Install Windows dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install llvm -y
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          vcpkg install ffmpeg:x64-windows
+          echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
+          echo "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin" >> $env:GITHUB_PATH
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked -p tunebench --bin tunebench --target ${{ matrix.target }}
+
+      - name: Install cargo-deb
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+
+      - name: Install WiX
+        if: runner.os == 'Windows'
+        run: dotnet tool install --global wix --version 5.0.2
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ github.event.inputs.tag || github.ref_name }}"
+          name="tunebench-${version}-${{ matrix.target }}"
+          mkdir -p "dist/${name}"
+          bin_dir="target/${{ matrix.target }}/release"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "${bin_dir}/tunebench.exe" "dist/${name}/"
+            cp "$VCPKG_INSTALLATION_ROOT"/installed/x64-windows/bin/*.dll "dist/${name}/"
+          else
+            cp "${bin_dir}/tunebench" "dist/${name}/"
+          fi
+          cp README.md LICENSE "dist/${name}/"
+          cd dist
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            7z a "${name}.zip" "${name}"
+          else
+            tar czf "${name}.tar.gz" "${name}"
+          fi
+          rm -rf "${name}"
+
+      - name: Build .deb
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          version="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p target/release
+          cp "target/${{ matrix.target }}/release/tunebench" target/release/tunebench
+          cargo deb -p tunebench \
+            --no-build \
+            --deb-version "${version#v}" \
+            --output "dist/tunebench-${version}-${{ matrix.target }}.deb"
+
+      - name: Build .dmg
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          version="${{ github.event.inputs.tag || github.ref_name }}"
+          bin_dir="target/${{ matrix.target }}/release"
+          app="dmg/tunebench.app"
+          mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources" "${app}/Contents/Frameworks"
+          sed "s/__VERSION__/${version#v}/g" packaging/macos/Info.plist > "${app}/Contents/Info.plist"
+          cp packaging/macos/icon.icns "${app}/Contents/Resources/"
+          cp "${bin_dir}/tunebench" "${app}/Contents/MacOS/"
+          for lib in $(otool -L "${app}/Contents/MacOS/tunebench" | awk '/\/(opt\/homebrew|usr\/local)\//{print $1}'); do
+            cp -n "$lib" "${app}/Contents/Frameworks/" || true
+            install_name_tool -change "$lib" "@executable_path/../Frameworks/$(basename "$lib")" "${app}/Contents/MacOS/tunebench"
+          done
+          codesign --force --deep --sign - "${app}"
+          ln -s /Applications dmg/Applications
+          cp README.md LICENSE dmg/
+          hdiutil create \
+            -volname tunebench \
+            -srcfolder dmg \
+            -fs HFS+ \
+            -format UDZO \
+            -ov "dist/tunebench-${version}-${{ matrix.target }}.dmg"
+
+      - name: Build .msi
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ github.event.inputs.tag || github.ref_name }}"
+          msi_version="$(printf '%s' "${version#v}" | sed -E 's/[-+].*$//')"
+          wix build \
+            -arch x64 \
+            -pdbtype none \
+            -d "Version=${msi_version}" \
+            -d "BinDir=target/${{ matrix.target }}/release" \
+            -o "dist/tunebench-${version}-${{ matrix.target }}.msi" \
+            packaging/windows/tunebench.wxs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -62,19 +246,43 @@ jobs:
           path: dist/*
 
   release:
-    needs: [android]
+    needs: [build, android]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          submodules: recursive
+      - name: Source archive
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          name=tunebench-${TAG}-source.tar.gz
+          git ls-files --recurse-submodules -z | tar --null -T - --transform "s,^,tunebench-${TAG}/," -czf "dist/$name"
+          (cd dist && sha256sum "$name" > "$name.sha256")
+      - name: Release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no entry for ${version}"; exit 1; }
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
       - name: Checksums
-        run: cd dist && cat *.sha256 > SHA256SUMS
+        run: |
+          cd dist
+          sha256sum $(ls | grep -v -e '\.sha256$' -e '^SHA256SUMS$') > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_name }}
+          body_path: notes.md
           files: dist/*
-          generate_release_notes: true
