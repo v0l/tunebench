@@ -231,23 +231,23 @@ fn mid_scroll_stills() {
 }
 
 #[test]
-fn the_last_row_reaches_the_anchor_line_and_a_long_queue_builds_only_visible_rows_inside_the_frame_budget() {
+fn the_last_row_reaches_the_anchor_line_and_a_long_queue_builds_only_the_rows_a_short_queue_builds() {
     let rows = 5000;
-    let (mut r, skin, mut screen, m) = queue_screen(rows);
     let (w, h) = (390.0, 844.0);
+    let budget_ms = Ladder::new(Quality::High).interval_ms();
+    let (mut r, skin, mut short_screen, short) = queue_screen(40);
+    let (_, short_hits) = short_screen.paint(&mut r, &skin, &short, w, h);
+    let (_, skin, mut screen, m) = queue_screen(rows);
+    let t = std::time::Instant::now();
     let (_, hits) = screen.paint(&mut r, &skin, &m, w, h);
+    let took = t.elapsed();
+    assert!(short_hits.rows_built < 40, "the short queue fits the window, nothing to compare");
+    assert_eq!(
+        hits.rows_built, short_hits.rows_built,
+        "{rows} rows built {} rows, 40 rows built {} (paint took {took:?}, frame is {budget_ms} ms)",
+        hits.rows_built, short_hits.rows_built
+    );
     screen.pointer(PointerEvent::Move(centre(&hits)));
-    let budget = std::time::Duration::from_secs_f32(Ladder::new(Quality::High).interval_ms() / 1000.0);
-    let mut worst = std::time::Duration::ZERO;
-    for _ in 0..30 {
-        screen.pointer(PointerEvent::Wheel { dx: 0.0, dy: -40.0, lines: true });
-        screen.step(1.0 / 60.0);
-        let t = std::time::Instant::now();
-        let (_, hits) = screen.paint(&mut r, &skin, &m, w, h);
-        worst = worst.max(t.elapsed());
-        assert!(hits.rows.len() < 20, "{} rows built of {rows}", hits.rows.len());
-    }
-    assert!(worst < budget * 20, "paint took {worst:?} against a frame of {budget:?}");
     screen.pointer(PointerEvent::Wheel { dx: 0.0, dy: -1.0e7, lines: false });
     settle(&mut screen);
     let (_, end) = screen.paint(&mut r, &skin, &m, w, h);

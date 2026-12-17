@@ -54,6 +54,7 @@ pub struct Model {
 pub struct Hits {
     pub buttons: Vec<(Rect, Action)>,
     pub rows: Vec<(Rect, usize)>,
+    pub rows_built: usize,
     pub tabs: Vec<(Rect, View)>,
 }
 
@@ -104,6 +105,15 @@ pub fn clock(ms: i64) -> String {
 }
 
 pub fn waited(published_ms: i64, now_ms: i64) -> String {
+    let (Some(published), Some(now)) = (
+        chrono::DateTime::from_timestamp_millis(published_ms),
+        chrono::DateTime::from_timestamp_millis(now_ms),
+    ) else {
+        return "this hour".into();
+    };
+    if now.checked_sub_months(chrono::Months::new(12)).is_some_and(|year_ago| published < year_ago) {
+        return published.format("%-d %b %Y").to_string();
+    }
     let h = (now_ms - published_ms).max(0) / 3_600_000;
     match h {
         0 => "this hour".into(),
@@ -151,6 +161,56 @@ impl ListScroll {
         let a = self.area;
         let area = Rect::new(a.x * f, a.y * f, a.w * f, a.h * f);
         self.ctl.gesture(&g, area);
+    }
+}
+
+#[cfg(test)]
+mod waited_tests {
+    use super::waited;
+    use chrono::{TimeZone, Utc};
+
+    fn ms(y: i32, m: u32, d: u32, h: u32) -> i64 {
+        Utc.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().timestamp_millis()
+    }
+
+    #[test]
+    fn under_a_year_shows_days() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(now - 364 * 86_400_000, now), "364 days ago");
+    }
+
+    #[test]
+    fn over_a_year_shows_the_date() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(now - 366 * 86_400_000, now), "14 Jun 2024");
+    }
+
+    #[test]
+    fn exactly_one_year_still_shows_days() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(ms(2024, 6, 15, 12), now), "365 days ago");
+        assert_eq!(waited(ms(2024, 6, 15, 11), now), "15 Jun 2024");
+    }
+
+    #[test]
+    fn leap_day_boundary() {
+        assert_eq!(waited(ms(2024, 2, 29, 12), ms(2025, 2, 28, 12)), "365 days ago");
+        assert_eq!(waited(ms(2024, 2, 29, 12), ms(2025, 3, 1, 12)), "29 Feb 2024");
+        assert_eq!(waited(ms(2024, 2, 28, 12), ms(2025, 2, 28, 12)), "366 days ago");
+        assert_eq!(waited(ms(2024, 2, 28, 11), ms(2025, 2, 28, 12)), "28 Feb 2024");
+    }
+
+    #[test]
+    fn future_shows_this_hour() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(now + 5 * 3_600_000, now), "this hour");
+    }
+
+    #[test]
+    fn short_ages_unchanged() {
+        let now = ms(2025, 6, 15, 12);
+        assert_eq!(waited(now - 5 * 3_600_000, now), "5 h ago");
+        assert_eq!(waited(now - 3 * 86_400_000, now), "3 days ago");
     }
 }
 
@@ -570,7 +630,7 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rec
         loading: None,
     };
     let now_title = m.now.as_ref().map(|n| n.row.title.as_str());
-    list_view(p, s, &view, &scroll.ctl, |p, row| {
+    let built = list_view(p, s, &view, &scroll.ctl, |p, row| {
         let item = &m.rows[row.index];
         if let Some(r) = row.rect.intersect(&area) {
             hits.rows.push((r, row.index));
@@ -596,7 +656,7 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rec
         }
         let when = waited(item.published_ms, m.now_ms);
         if narrow {
-            meta = format!("{meta}, {when}");
+            meta = format!("{when}, {meta}");
         }
         let meta_w = if narrow { cell.w } else { cell.w * 0.65 };
         p.text(cell.x, y + line_h(s, t.hint), &meta, TextStyle::new(t.hint, t.regular, colour(0.6)).width(meta_w).lines(1));
@@ -609,6 +669,7 @@ fn list(p: &mut Painter, s: &Skin, m: &Model, scroll: &mut ListScroll, area: Rec
             );
         }
     });
+    hits.rows_built = built.len();
 }
 
 fn hints(p: &mut Painter, r: &mut Renderer, s: &Skin, m: &Model, full: Rect, bottom: f32) {
