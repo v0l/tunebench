@@ -93,13 +93,15 @@ fn wait_first_sound(
     }
 }
 
+type Opened = (Player, Resolved, Instant, Option<Duration>, Option<Duration>);
+
 fn open_mode(
     store: &Store,
     video_id: &str,
     mode: Mode,
     from: Duration,
     tick: Duration,
-) -> Result<(Player, Resolved, Instant, Option<Duration>, Option<Duration>), String> {
+) -> Result<Opened, String> {
     let run = ytdlp::resolve(video_id, mode, &store.deadline(Kind::Resolve)?);
     store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
     let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;

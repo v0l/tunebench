@@ -19,7 +19,7 @@ fn yuv(y: i32, u: i32, v: i32, bt601: bool) -> [u8; 4] {
     ]
 }
 
-fn row<'a>(p: &'a Plane, y: usize, bytes: usize) -> Option<&'a [u8]> {
+fn row(p: &Plane, y: usize, bytes: usize) -> Option<&[u8]> {
     let start = y.checked_mul(p.stride)?;
     p.data.get(start..start.checked_add(bytes)?)
 }
@@ -48,7 +48,7 @@ pub fn to_rgba(frame: &CpuFrame) -> Option<Picture> {
     };
     let width_bytes = if wide { 2 } else { 1 };
     let shift = wide.then_some(shift);
-    let (cw, _) = ((w + 1) / 2, (h + 1) / 2);
+    let cw = w.div_ceil(2);
     for y in 0..h {
         let yr = row(planes.first()?, y, w * width_bytes)?;
         let (ur, vr, ux, vx): (&[u8], &[u8], usize, usize) = if planar {
