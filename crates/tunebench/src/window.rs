@@ -174,6 +174,7 @@ fn timings(store: &Store) -> Result<Timings, String> {
     Ok(Timings {
         resolve: store.deadline(Kind::Resolve)?,
         first_sound: store.deadline(Kind::FirstSound)?,
+        first_sound_video: store.deadline(Kind::FirstSoundVideo)?,
     })
 }
 
@@ -733,7 +734,7 @@ impl Ui {
             recorded = true;
             let (kind, took, ok) = match m {
                 Measured::Resolve(t, ok) => (Kind::Resolve, t, ok),
-                Measured::FirstSound(t, ok) => (Kind::FirstSound, t, ok),
+                Measured::FirstSound(t, ok, video) => (Kind::first_sound(video), t, ok),
                 Measured::FirstPicture(t) => {
                     log::info!("first picture {} ms", t.as_millis());
                     continue;
@@ -746,7 +747,7 @@ impl Ui {
             if let Err(e) = self.app.store.record_timing(kind, now_ms(), took, ok) {
                 log::warn!("{e}");
             }
-            if kind == Kind::FirstSound {
+            if matches!(kind, Kind::FirstSound | Kind::FirstSoundVideo) {
                 log::info!("first sound {} ms", took.as_millis());
             }
         }
@@ -1129,10 +1130,7 @@ mod tests {
 
     fn ui(dir: &std::path::Path) -> Ui {
         let store = Store::open(&dir.join("tunebench.db")).unwrap();
-        let playback = LuminaPlayback::new(Timings {
-            resolve: store.deadline(Kind::Resolve).unwrap(),
-            first_sound: store.deadline(Kind::FirstSound).unwrap(),
-        });
+        let playback = LuminaPlayback::new(timings(&store).unwrap());
         let app = App::new(store, playback, 80).unwrap();
         let skin = Skin::new(look_for(&tunebench_core::config::get(&app.store, Key::Theme).unwrap()).theme);
         let screen = Screen::new(&skin);

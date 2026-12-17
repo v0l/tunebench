@@ -15,11 +15,18 @@ use crate::player::{Player, PlayerEvent};
 pub struct Timings {
     pub resolve: Deadline,
     pub first_sound: Deadline,
+    pub first_sound_video: Deadline,
+}
+
+impl Timings {
+    pub fn first_sound_for(&self, video: bool) -> &Deadline {
+        if video { &self.first_sound_video } else { &self.first_sound }
+    }
 }
 
 pub enum Measured {
     Resolve(Duration, bool),
-    FirstSound(Duration, bool),
+    FirstSound(Duration, bool, bool),
     FirstPicture(Duration),
     Switch(Duration),
 }
@@ -320,7 +327,7 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                         }
                     }
                     PlayerEvent::FirstSound { after } => {
-                        self.measured.push(Measured::FirstSound(after, true));
+                        self.measured.push(Measured::FirstSound(after, true, p.has_video()));
                         if let Some(since) = self.switching_since.filter(|_| !p.has_video()) {
                             self.measured.push(Measured::Switch(since.elapsed()));
                             self.switching_since = None;
@@ -372,19 +379,21 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                 }
             }
         }
+        let opening_video = self.pending_reopen.as_ref().is_some_and(|o| o.mode.is_video())
+            && self.player.as_ref().is_some_and(Player::has_video);
         let stalled = self.pending_reopen.as_ref().is_some_and(|o| {
             self.timings
-                .first_sound
+                .first_sound_for(opening_video)
                 .limit
                 .is_some_and(|l| o.since.elapsed() > l)
         });
         if stalled && !self.paused && let Some(o) = self.pending_reopen.take() {
             self.measured
-                .push(Measured::FirstSound(o.since.elapsed(), false));
+                .push(Measured::FirstSound(o.since.elapsed(), false, opening_video));
             if let Some(s) = self.start_span.take() {
                 s.fail(&format!(
                     "no sound within {}",
-                    self.timings.first_sound.describe()
+                    self.timings.first_sound_for(opening_video).describe()
                 ));
             }
             if o.attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
@@ -395,12 +404,13 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                     unavailable: false,
                     reason: format!(
                         "no sound within {}",
-                        self.timings.first_sound.describe()
+                        self.timings.first_sound_for(opening_video).describe()
                     ),
                 });
             }
         }
-        let limit = self.timings.first_sound.limit;
+        let playing_video = self.player.as_ref().is_some_and(Player::has_video);
+        let limit = self.timings.first_sound_for(playing_video).limit;
         let mid_track_stall = !self.paused
             && reopen.is_none()
             && self.player.as_ref().is_some_and(|p| !p.decoded_to_end())
@@ -414,7 +424,7 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
             let cause = format!(
                 "position stuck at {at} ms for {} ms, over the first sound deadline {}",
                 p.progress.stalled_for(Instant::now()).as_millis(),
-                self.timings.first_sound.describe()
+                self.timings.first_sound_for(playing_video).describe()
             );
             if attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
                 log::warn!("{} stalled mid track: {cause}; reopening from {at} ms", p.video_id);
@@ -497,7 +507,11 @@ mod tests {
     }
 
     fn timings() -> Timings {
-        Timings { resolve: Deadline::from_history(&[]), first_sound: Deadline::from_history(&[]) }
+        Timings {
+            resolve: Deadline::from_history(&[]),
+            first_sound: Deadline::from_history(&[]),
+            first_sound_video: Deadline::from_history(&[]),
+        }
     }
 
     fn settle(p: &mut LuminaPlayback<Recording>) -> Vec<PlaybackEvent> {
@@ -585,6 +599,18 @@ mod tests {
         settle(&mut p);
         let modes = r.modes.lock().unwrap().clone();
         assert!(modes[0].is_video() && modes.last() == Some(&Mode::Audio), "{modes:?}");
+    }
+
+    #[test]
+    fn the_first_sound_deadline_follows_the_mode_being_opened() {
+        let t = Timings {
+            resolve: Deadline::from_history(&[]),
+            first_sound: Deadline::from_history(&[Duration::from_millis(560)]),
+            first_sound_video: Deadline::from_history(&[Duration::from_millis(7000)]),
+        };
+        assert_eq!(t.first_sound_for(false).slowest, Some(Duration::from_millis(560)));
+        assert_eq!(t.first_sound_for(true).slowest, Some(Duration::from_millis(7000)));
+        assert!(t.first_sound_for(true).limit > t.first_sound_for(false).limit);
     }
 
     #[test]

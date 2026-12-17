@@ -119,7 +119,7 @@ fn open_mode(
         _ => Player::open(&resolved.url, from, 100)?,
     };
     let wait_picture = player.has_video();
-    let limit = store.deadline(Kind::FirstSound)?;
+    let limit = store.deadline(Kind::first_sound(wait_picture))?;
     let (mut sound, mut picture) = (None, None);
     while sound.is_none() || (wait_picture && picture.is_none()) {
         for ev in player.poll() {
@@ -136,7 +136,7 @@ fn open_mode(
         std::thread::sleep(tick);
     }
     if let Some(s) = sound {
-        store.record_timing(Kind::FirstSound, now_ms(), s, true)?;
+        store.record_timing(Kind::first_sound(wait_picture), now_ms(), s, true)?;
     }
     Ok((player, resolved, opened, sound, picture))
 }

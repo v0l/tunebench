@@ -38,14 +38,22 @@ pub enum Kind {
     Feed,
     Resolve,
     FirstSound,
+    FirstSoundVideo,
 }
 
 impl Kind {
+    pub const ALL: [Kind; 4] = [Kind::Feed, Kind::Resolve, Kind::FirstSound, Kind::FirstSoundVideo];
+
+    pub fn first_sound(video: bool) -> Kind {
+        if video { Kind::FirstSoundVideo } else { Kind::FirstSound }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Kind::Feed => "feed",
             Kind::Resolve => "resolve",
             Kind::FirstSound => "first_sound",
+            Kind::FirstSoundVideo => "first_sound_video",
         }
     }
 }
@@ -86,6 +94,21 @@ impl Deadline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_video_start_is_judged_by_video_history_and_an_audio_start_by_audio_history() {
+        assert_eq!(Kind::first_sound(true), Kind::FirstSoundVideo);
+        assert_eq!(Kind::first_sound(false), Kind::FirstSound);
+        let keys: Vec<&str> = Kind::ALL.iter().map(|k| k.key()).collect();
+        let mut unique = keys.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(keys.len(), unique.len(), "every kind keeps its own history: {keys:?}");
+        let audio = Deadline::from_history(&[Duration::from_millis(560)]);
+        let video = Deadline::from_history(&[Duration::from_millis(7000)]);
+        assert!(video.limit > audio.limit);
+        assert!(Duration::from_millis(7000) > audio.limit.unwrap());
+    }
 
     #[test]
     fn the_deadline_comes_from_the_slowest_recorded_run() {

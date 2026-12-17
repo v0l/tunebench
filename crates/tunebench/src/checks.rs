@@ -169,7 +169,7 @@ pub fn db_check() -> Result<(), String> {
             np.context
         );
     }
-    for k in [Kind::Feed, Kind::Resolve, Kind::FirstSound] {
+    for k in Kind::ALL {
         println!("{} deadline: {}", k.key(), store.deadline(k)?.describe());
     }
     if r.integrity != "ok" {
