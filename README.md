@@ -106,4 +106,4 @@ The Android job needs the secrets `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASS
 
 ## Licence
 
-MIT
+GPL-3.0-or-later. tunebench resolves streams with the GPL-3.0 crate [rustypipe](https://crates.io/crates/rustypipe), so the whole program is GPL.

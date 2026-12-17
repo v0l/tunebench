@@ -8,7 +8,7 @@ glass_bench = { git = "https://github.com/v0l/glass_bench", rev = "d24b1c8ae075c
 [workspace.package]
 edition = "2024"
 version = "0.1.0"
-license = "MIT"
+license = "GPL-3.0-or-later"
 publish = false
 repository = "https://github.com/v0l/tunebench"
 description = "Plays the latest uploads of the YouTube channels you subscribe to as one queue, oldest unheard first"
