@@ -38,6 +38,7 @@ jobs:
     name: ${{ matrix.target }}
     needs: check
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false

@@ -20,6 +20,8 @@ Download a package from the [releases page](https://github.com/v0l/tunebench/rel
 
 tunebench needs [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on your `PATH`. The `.deb` depends on it. On macOS and Windows install it yourself.
 
+The Linux packages are built on Ubuntu 24.04 and link FFmpeg 6 (`libavcodec60`) as shared libraries. The `.deb` pulls them in. The tarball needs the same FFmpeg 6 libraries installed, so on a system with a different FFmpeg major version build from source instead.
+
 macOS builds are ad hoc signed and not notarised, so Gatekeeper asks you to allow the app the first time.
 
 ## Use
