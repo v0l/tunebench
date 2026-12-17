@@ -68,7 +68,7 @@ impl LuminaPlayback {
             pending: None,
             pending_reopen: None,
             paused: true,
-            volume: 100,
+            volume: *crate::player::volume_range().end(),
             position_ms: 0,
             events: Vec::new(),
             measured: Vec::new(),
@@ -158,6 +158,10 @@ impl Playback for LuminaPlayback {
         if let Some(p) = self.player.as_ref() {
             p.seek(Duration::from_millis(to_ms.max(0) as u64));
         }
+    }
+
+    fn volume_range(&self) -> std::ops::RangeInclusive<u32> {
+        crate::player::volume_range()
     }
 
     fn set_volume(&mut self, percent: u32) {

@@ -48,4 +48,4 @@ CREATE TABLE refresh_runs (
     took_ms INTEGER NOT NULL,
     channels INTEGER NOT NULL
 );
-"];
+", "UPDATE settings SET key = 'player.volume' WHERE key = 'volume';"];

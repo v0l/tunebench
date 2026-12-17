@@ -15,6 +15,7 @@ pub enum Action {
     SeekForward,
     VolumeUp,
     VolumeDown,
+    ToggleMute,
     ShowQueue,
     ShowLiked,
     ShowPlaying,
@@ -24,7 +25,7 @@ pub enum Action {
     CycleTheme,
 }
 
-pub const ALL_ACTIONS: [Action; 18] = [
+pub const ALL_ACTIONS: [Action; 19] = [
     Action::PlayPause,
     Action::Next,
     Action::Previous,
@@ -36,6 +37,7 @@ pub const ALL_ACTIONS: [Action; 18] = [
     Action::SeekForward,
     Action::VolumeUp,
     Action::VolumeDown,
+    Action::ToggleMute,
     Action::ShowQueue,
     Action::ShowLiked,
     Action::ShowPlaying,
@@ -54,7 +56,12 @@ pub enum View {
 }
 
 pub const SEEK_STEP_S: u64 = 10;
-pub const VOLUME_STEP: u32 = 5;
+pub const VOLUME_STEPS_ACROSS: u32 = 20;
+
+pub fn volume_step(range: &std::ops::RangeInclusive<u32>) -> u32 {
+    ((range.end() - range.start()) / VOLUME_STEPS_ACROSS).max(1)
+}
+
 pub const EXPORT_FILE: &str = "tunebench-liked.txt";
 
 pub fn keymap() -> KeyMap<Action> {
@@ -79,6 +86,7 @@ pub fn keymap() -> KeyMap<Action> {
         .bind_repeating(KeyName::Char('.'), Mode::Any, Action::SeekForward)
         .bind_repeating(KeyName::Char('='), Mode::Any, Action::VolumeUp)
         .bind_repeating(KeyName::Char('-'), Mode::Any, Action::VolumeDown)
+        .bind(KeyName::Char('m'), Mode::Any, Action::ToggleMute)
         .bind(KeyName::Char('q'), Mode::Any, Action::ShowQueue)
         .bind(KeyName::Char('k'), Mode::Any, Action::ShowLiked)
         .bind(KeyName::Char('o'), Mode::Any, Action::ShowPlaying)
@@ -95,6 +103,7 @@ pub trait Playback {
     fn set_paused(&mut self, paused: bool);
     fn seek_ms(&mut self, to_ms: i64);
     fn set_volume(&mut self, percent: u32);
+    fn volume_range(&self) -> std::ops::RangeInclusive<u32>;
     fn position_ms(&self) -> i64;
     fn poll(&mut self) -> Vec<PlaybackEvent>;
     fn preload(&mut self, _next: Option<&str>) {}
@@ -129,6 +138,7 @@ pub struct App<P: Playback> {
     pub liked: Vec<Track>,
     pub paused: bool,
     pub volume: u32,
+    pub muted: bool,
     pub toasts: Vec<String>,
     pub export_to: std::path::PathBuf,
     pub last_export: Option<std::path::PathBuf>,
@@ -149,6 +159,7 @@ impl<P: Playback> App<P> {
             liked: Vec::new(),
             paused: true,
             volume,
+            muted: false,
             toasts: Vec::new(),
             export_to: std::env::temp_dir().join(EXPORT_FILE),
             last_export: None,
@@ -156,6 +167,7 @@ impl<P: Playback> App<P> {
             preload_stale: true,
             keymap: keymap(),
         };
+        tunebench_core::config::register_volume_range(app.player.volume_range());
         app.player.set_volume(volume);
         app.reload()?;
         Ok(app)
@@ -169,6 +181,35 @@ impl<P: Playback> App<P> {
         self.cursor = self.cursor.min(len.saturating_sub(1));
         self.preload_stale = true;
         Ok(())
+    }
+
+    pub fn volume_range(&self) -> std::ops::RangeInclusive<u32> {
+        self.player.volume_range()
+    }
+
+    pub fn shown_volume(&self) -> u32 {
+        if self.muted { *self.volume_range().start() } else { self.volume }
+    }
+
+    pub fn set_volume(&mut self, percent: u32) -> Result<(), String> {
+        let range = self.volume_range();
+        let v = percent.clamp(*range.start(), *range.end());
+        tunebench_core::config::set(
+            &self.store,
+            tunebench_core::config::Key::Volume,
+            &v.to_string(),
+        )?;
+        self.volume = v;
+        self.muted = false;
+        self.player.set_volume(v);
+        log::debug!("volume {v} of {}..={}", range.start(), range.end());
+        Ok(())
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        self.player.set_volume(self.shown_volume());
+        log::debug!("muted {}", self.muted);
     }
 
     pub fn list(&self) -> &[Track] {
@@ -282,13 +323,14 @@ impl<P: Playback> App<P> {
                 self.player.seek_ms(to.max(0));
             }
             Action::VolumeUp => {
-                self.volume = (self.volume + VOLUME_STEP).min(100);
-                self.player.set_volume(self.volume);
+                let step = volume_step(&self.volume_range());
+                self.set_volume(self.volume.saturating_add(step))?;
             }
             Action::VolumeDown => {
-                self.volume = self.volume.saturating_sub(VOLUME_STEP);
-                self.player.set_volume(self.volume);
+                let step = volume_step(&self.volume_range());
+                self.set_volume(self.volume.saturating_sub(step))?;
             }
+            Action::ToggleMute => self.toggle_mute(),
             Action::ShowQueue => {
                 self.view = View::Queue;
                 self.cursor = 0;
@@ -427,6 +469,9 @@ mod tests {
         }
         fn seek_ms(&mut self, to: i64) {
             self.position = to;
+        }
+        fn volume_range(&self) -> std::ops::RangeInclusive<u32> {
+            0..=100
         }
         fn set_volume(&mut self, v: u32) {
             self.volume = v;
@@ -646,6 +691,49 @@ mod tests {
     }
 
     #[test]
+    fn setting_forty_reaches_the_player_and_survives_a_restart() {
+        let d = tempfile::tempdir().unwrap();
+        {
+            let mut a = app(d.path());
+            a.set_volume(40).unwrap();
+            assert_eq!(a.player.volume, 40);
+        }
+        let s = Store::open(&d.path().join("t.db")).unwrap();
+        let stored: u32 = tunebench_core::config::get(&s, tunebench_core::config::Key::Volume)
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(stored, 40);
+        let a = App::new(s, Fake::default(), stored).unwrap();
+        assert_eq!(a.player.volume, 40);
+    }
+
+    #[test]
+    fn mute_silences_the_player_and_unmute_restores_the_previous_value() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.set_volume(65).unwrap();
+        a.key(KeyName::Char('m'), false, 1).unwrap();
+        assert_eq!(a.player.volume, 0);
+        assert!(a.muted);
+        a.key(KeyName::Char('m'), false, 1).unwrap();
+        assert_eq!(a.player.volume, 65);
+        assert!(!a.muted);
+    }
+
+    #[test]
+    fn the_volume_never_leaves_the_players_range() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.set_volume(1000).unwrap();
+        assert_eq!(a.player.volume, *a.volume_range().end());
+        for _ in 0..40 {
+            a.act(Action::VolumeDown, 1).unwrap();
+        }
+        assert_eq!(a.player.volume, *a.volume_range().start());
+    }
+
+    #[test]
     fn the_t_key_walks_the_themes_and_keeps_the_choice() {
         let d = tempfile::tempdir().unwrap();
         let mut a = app(d.path());
@@ -681,6 +769,7 @@ mod tests {
             Action::SeekForward => 8,
             Action::VolumeUp => 9,
             Action::VolumeDown => 10,
+            Action::ToggleMute => 18,
             Action::ShowQueue => 11,
             Action::ShowLiked => 12,
             Action::ShowPlaying => 13,

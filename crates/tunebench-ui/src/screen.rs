@@ -1,4 +1,5 @@
 use glass_bench::core::gestures::{Gesture, Gestures, PointerEvent};
+use glass_bench::core::input::{Command, Point};
 use glass_bench::core::scroll::{Axis, FocusVia};
 use glass_bench::ui::ScrollController;
 use glass_bench::core::scale::{COMPACT_WIDTH_DP, MIN_TOUCH_DP};
@@ -9,7 +10,8 @@ use glass_bench::ui::{
     chip_ink, cover_image, cover_layers, dimmed_backdrop, fade_to_ink, glass, glowing_backdrop,
     glyph, hint_bar, hint_bar_layout, icon, layout_segments, layout_toasts_broken, list_view,
     measure_segments, measure_toasts, message_in, seek_bar, seek_times, segmented_control,
-    themed_text, toast_stack, Glyph, TextMeasure, chip_label,
+    themed_text, toast_stack, Glyph, TextMeasure, chip_label, SliderLayout, SliderSpec, SliderState, slider,
+    slider_layout,
 };
 use glass_bench::{Color, Painter, Rect, Scale, Skin, TextAlign, TextStyle, TextureId};
 
@@ -37,8 +39,18 @@ pub struct Now {
     pub from_liked: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VolumeModel {
+    pub value: u32,
+    pub min: u32,
+    pub max: u32,
+    pub step: u32,
+    pub muted: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Model {
+    pub volume: VolumeModel,
     pub view: View,
     pub now: Option<Now>,
     pub rows: Vec<Row>,
@@ -165,6 +177,12 @@ impl ListScroll {
 }
 
 pub struct Screen {
+    volume: SliderState,
+    volume_layout: Option<SliderLayout>,
+    volume_pending: Option<u32>,
+    volume_focus: bool,
+    volume_hover: bool,
+    factor: f32,
     list: ListScroll,
     gestures: Gestures,
     toasts: ToastStack,
@@ -179,6 +197,12 @@ pub const HINTS_FADE_SECONDS: f32 = 0.6;
 impl Screen {
     pub fn new(s: &Skin) -> Screen {
         Screen {
+            volume: SliderState::new(&s.theme, SliderSpec::new(0.0, 1.0, 1.0), 0.0),
+            volume_layout: None,
+            volume_pending: None,
+            volume_focus: false,
+            volume_hover: false,
+            factor: 1.0,
             list: ListScroll::new(s),
             gestures: Gestures::new(scale_for(1280.0, 800.0), 1280.0),
             toasts: ToastStack::new(&s.theme, toast_config()),
@@ -201,6 +225,7 @@ impl Screen {
     }
 
     pub fn step(&mut self, dt: f32) {
+        self.volume.step(dt);
         self.toasts.step(dt);
         self.tabs.step(dt);
         self.list.ctl.step(dt);
@@ -217,10 +242,98 @@ impl Screen {
 
     pub fn pointer(&mut self, ev: PointerEvent) -> Vec<Gesture> {
         let out = self.gestures.handle(ev);
+        if let PointerEvent::Up(at) = ev {
+            self.volume_apply(Command::Release { at: self.dp(at) });
+        }
         for g in &out {
-            self.list.gesture(*g);
+            if !self.volume_gesture(*g) {
+                self.list.gesture(*g);
+            }
         }
         out
+    }
+
+    pub fn take_volume(&mut self) -> Option<u32> {
+        self.volume_pending.take()
+    }
+
+    pub fn volume_focused(&self) -> bool {
+        self.volume_focus
+    }
+
+    fn dp(&self, p: Point) -> Point {
+        let f = self.factor.max(f32::EPSILON);
+        Point { x: p.x / f, y: p.y / f }
+    }
+
+    fn volume_apply(&mut self, cmd: Command) {
+        let Some(l) = self.volume_layout else { return };
+        if let Some(v) = self.volume.apply(&cmd, &l) {
+            self.volume_pending = Some(v.round() as u32);
+        }
+    }
+
+    fn volume_gesture(&mut self, g: Gesture) -> bool {
+        let Some(l) = self.volume_layout else { return false };
+        match g {
+            Gesture::Press(p) => {
+                let at = self.dp(p);
+                self.volume_focus = l.track_hit(at.x, at.y);
+                if self.volume_focus {
+                    self.volume_apply(Command::Press { at, clicks: 1 });
+                }
+                self.volume_focus
+            }
+            Gesture::Drag { at, .. } if self.volume.is_dragging() => {
+                self.volume_apply(Command::Drag(self.dp(at)));
+                true
+            }
+            Gesture::DragStart { .. } | Gesture::DragEnd { .. } => self.volume.is_dragging(),
+            Gesture::Wheel { dx, dy, at } => {
+                let f = self.factor.max(f32::EPSILON);
+                let at = self.dp(at);
+                let over = l.hit.contains(at.x, at.y);
+                if over {
+                    self.volume_apply(Command::Scroll { at, dx: dx / f, dy: dy / f, touch: false });
+                }
+                over
+            }
+            Gesture::Hover(p) => {
+                let at = self.dp(p);
+                self.volume_hover = l.hit.contains(at.x, at.y);
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn volume_row(&mut self, p: &mut Painter, s: &Skin, m: &Model, x: f32, y: f32, w: f32, hits: &mut Hits) -> f32 {
+        let v = m.volume;
+        let spec = SliderSpec::new(v.min as f32, v.max as f32, v.step as f32);
+        if self.volume.spec() != spec {
+            self.volume = SliderState::new(&s.theme, spec, v.value as f32);
+        }
+        if !self.volume.is_dragging() {
+            self.volume.set_value(v.value as f32);
+        }
+        let small = small_button(s);
+        let mute = Rect::new(x, y, small, small);
+        let gap = s.theme.spacing.pill_gap;
+        let area = Rect::new(mute.right() + gap, y, (w - small - gap).max(small), small);
+        let l = slider_layout(&s.theme.slider, area);
+        self.volume_layout = Some(l);
+        let state = if v.muted { ChipState::Open } else { ChipState::Rest };
+        chip(p, s, mute, state, s.theme.accent);
+        icon(p, mute, if v.muted { Icon::Muted } else { Icon::Volume }, "", s.theme.type_scale.bold, chip_ink(s, state));
+        hits.buttons.push((mute, Action::ToggleMute));
+        let shown = self.volume.is_dragging() || self.volume_hover || self.volume_focus;
+        let label = match (shown, v.muted) {
+            (false, _) => String::new(),
+            (true, true) => "Muted".to_string(),
+            (true, false) => format!("{}%", self.volume.value().round() as u32),
+        };
+        slider(p, s, &l, &self.volume, if self.volume_focus { 1.0 } else { 0.0 }, &label);
+        mute.bottom().max(l.hit.bottom())
     }
 
     pub fn list_offset(&self) -> f32 {
@@ -242,6 +355,8 @@ impl Screen {
         let sc = scale_for(w, h);
         self.gestures.set_scale(sc, w);
         self.list.factor = sc.factor;
+        self.factor = sc.factor;
+        self.volume_layout = None;
         let mut p = Painter::new(w, h);
         let mut hits = Hits::default();
         backdrop(&mut p, s, m.now.as_ref().map(|n| &n.row), Rect::new(0.0, 0.0, w, h));
@@ -288,6 +403,7 @@ impl Screen {
                 let y = seek(p, s, now, g, y + g, art_w) + g;
                 let t = transport_rects(s, g, y, Some(art_w));
                 transport(p, s, &t, m.paused, now.row.liked, hits);
+                self.volume_row(p, s, m, g, t.play.bottom() + g, art_w, hits);
             }
             None => empty(p, s, m, Rect::new(g, g, art_w, list_bottom - g)),
         }
@@ -352,6 +468,7 @@ impl Screen {
         let y = seek(p, s, now, body.x, y + g, body.w) + g * 1.5;
         let t = transport_rects(s, body.x, y, Some(body.w));
         transport(p, s, &t, m.paused, now.row.liked, hits);
+        self.volume_row(p, s, m, body.x, t.play.bottom() + g, body.w, hits);
         if let Some(next) = m.rows.iter().find(|r| r.title != now.row.title) {
             let peek = Rect::new(body.x, full.h - g * 3.2, body.w, g * 2.4);
             glass(p, s, peek, peek.h * 0.5, 0.45);

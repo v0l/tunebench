@@ -3,6 +3,14 @@ use std::time::{Duration, Instant};
 use lumina_video_core::audio::AudioHandle;
 use lumina_video_core::frame_queue::AudioThread;
 
+pub fn volume_range() -> std::ops::RangeInclusive<u32> {
+    let probe = AudioHandle::new();
+    probe.set_volume(0);
+    let lowest = probe.volume();
+    probe.set_volume(u32::MAX);
+    lowest..=probe.volume()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEvent {
     FirstSound { after: Duration },

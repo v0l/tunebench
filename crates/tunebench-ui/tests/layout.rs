@@ -7,7 +7,7 @@ use glass_bench::core::input::Point;
 use glass_bench::core::scale::MIN_TOUCH_DP;
 use glass_bench::{Gpu, Renderer, Skin, Theme};
 use tunebench_ui::app::{Action, View};
-use tunebench_ui::screen::{Model, NO_CHANNELS_HINT, Now, Row, Screen, scale_for};
+use tunebench_ui::screen::{Model, NO_CHANNELS_HINT, Now, Row, Screen, VolumeModel, scale_for};
 
 pub const SIZES: [(f32, f32); 5] = [
     (1280.0, 800.0),
@@ -34,6 +34,7 @@ fn model(view: View, rows: usize, now: bool) -> Model {
 
 fn model_with(view: View, rows: usize, now: bool, status: Option<&str>) -> Model {
     Model {
+        volume: VolumeModel { value: 40, min: 0, max: 100, step: 5, muted: false },
         view,
         now: now.then(|| Now {
             row: row(0),

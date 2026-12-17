@@ -1,4 +1,6 @@
+use std::ops::RangeInclusive;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use crate::store::{Result, Store};
 
@@ -23,6 +25,16 @@ pub const ALL: [Key; 7] = [
     Key::Theme,
 ];
 
+static VOLUME_RANGE: OnceLock<RangeInclusive<u32>> = OnceLock::new();
+
+pub fn register_volume_range(range: RangeInclusive<u32>) {
+    let _ = VOLUME_RANGE.set(range);
+}
+
+pub fn volume_range() -> RangeInclusive<u32> {
+    VOLUME_RANGE.get().cloned().unwrap_or(0..=0)
+}
+
 pub const THEMES: [&str; 5] = ["cinema", "flat", "neon", "daylight", "compact"];
 
 pub const SEED_FILE: &str = "tunebench.toml.seed";
@@ -32,7 +44,7 @@ pub const LEVELS: [&str; 6] = ["off", "error", "warn", "info", "debug", "trace"]
 impl Key {
     pub fn name(self) -> &'static str {
         match self {
-            Key::Volume => "volume",
+            Key::Volume => "player.volume",
             Key::AudioOutput => "audio_output",
             Key::ImportPath => "import_path",
             Key::LogLevel => "log_level",
@@ -44,7 +56,7 @@ impl Key {
 
     pub fn about(self) -> &'static str {
         match self {
-            Key::Volume => "player volume in percent, 0 to 100",
+            Key::Volume => "player volume within the player's own range; the default is the top of that range, so the system mixer stays the level control until you turn the app down",
             Key::AudioOutput => "audio output device id from the Audio settings, empty for the system default",
             Key::ImportPath => "subscriptions file that Import in settings reads",
             Key::LogLevel => "log level: off, error, warn, info, debug or trace, or a module spec like info,lumina_video_core=debug",
@@ -56,7 +68,7 @@ impl Key {
 
     pub fn default_value(self) -> String {
         match self {
-            Key::Volume => "100".to_string(),
+            Key::Volume => volume_range().end().to_string(),
             Key::AudioOutput | Key::ImportPath | Key::LogKeepFiles => String::new(),
             Key::LogLevel => "info".to_string(),
             Key::RefreshIntervalMinutes => crate::refresh::DEFAULT_REFRESH_MINUTES.to_string(),
@@ -75,12 +87,21 @@ impl Key {
 
     pub fn check(self, value: &str) -> std::result::Result<(), String> {
         match self {
-            Key::Volume => value
-                .parse::<u32>()
-                .ok()
-                .filter(|v| *v <= 100)
-                .map(|_| ())
-                .ok_or_else(|| format!("volume wants a whole number from 0 to 100, got {value:?}")),
+            Key::Volume => {
+                let range = volume_range();
+                value
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|v| range.contains(v))
+                    .map(|_| ())
+                    .ok_or_else(|| {
+                        format!(
+                            "player.volume wants a whole number from {} to {} (the player's own range), got {value:?}",
+                            range.start(),
+                            range.end()
+                        )
+                    })
+            }
             Key::LogLevel => level_ok(value),
             Key::LogKeepFiles if value.is_empty() => Ok(()),
             Key::LogKeepFiles => value
@@ -208,6 +229,7 @@ mod tests {
     use super::*;
 
     fn store(d: &Path) -> Store {
+        register_volume_range(0..=100);
         Store::open(&d.join("t.db")).unwrap()
     }
 
@@ -258,7 +280,7 @@ mod tests {
         for k in ALL {
             assert_eq!(get(&b, k).unwrap(), get(&a, k).unwrap(), "{}", k.name());
         }
-        assert!(parse("volume = 40").is_err());
+        assert!(parse("player.volume = 40").is_err());
         assert!(parse("loudness = \"3\"").unwrap_err().contains("line 1"));
     }
 
@@ -267,7 +289,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = store(d.path());
         assert_eq!(seed_once(&s, d.path()).unwrap(), None);
-        std::fs::write(d.path().join(SEED_FILE), "volume = \"30\"\n").unwrap();
+        std::fs::write(d.path().join(SEED_FILE), "player.volume = \"30\"\n").unwrap();
         assert_eq!(seed_once(&s, d.path()).unwrap(), Some(1));
         assert_eq!(get(&s, Key::Volume).unwrap(), "30");
         set(&s, Key::Volume, "70").unwrap();

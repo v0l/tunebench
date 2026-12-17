@@ -81,14 +81,14 @@ fn the_log_commands_and_config_commands_work_without_a_window() {
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).to_string()
     };
-    assert!(run(&["config", "set", "volume", "35"]).contains("volume = \"35\""));
-    assert_eq!(run(&["config", "get", "volume"]).trim(), "35");
+    assert!(run(&["config", "set", "player.volume", "35"]).contains("player.volume = \"35\""));
+    assert_eq!(run(&["config", "get", "player.volume"]).trim(), "35");
     let exported = run(&["config", "export"]);
-    assert!(exported.contains("volume = \"35\""), "{exported}");
+    assert!(exported.contains("player.volume = \"35\""), "{exported}");
     let file = d.path().join("settings.txt");
     std::fs::write(&file, exported.replace("\"35\"", "\"60\"")).unwrap();
     assert!(run(&["config", "import", file.to_str().unwrap()]).contains("imported"));
-    assert_eq!(run(&["config", "get", "volume"]).trim(), "60");
+    assert_eq!(run(&["config", "get", "player.volume"]).trim(), "60");
     assert!(run(&["log", "level", "debug"]).contains("debug"));
     assert!(run(&["log", "level"]).contains("stored: debug"));
     let path = run(&["log", "path"]);
@@ -96,7 +96,7 @@ fn the_log_commands_and_config_commands_work_without_a_window() {
     let tail = run(&["log", "tail", "200"]);
     assert!(tail.contains("tunebench 0.1.0 revision "), "{tail}");
     assert!(!tail.contains("revision unknown"), "{tail}");
-    assert!(tail.contains("setting volume"), "{tail}");
+    assert!(tail.contains("setting player.volume"), "{tail}");
     let to = d.path().join("all.log");
     assert!(run(&["log", "export", to.to_str().unwrap()]).contains("wrote"));
     assert!(std::fs::read_to_string(&to).unwrap().contains("config set: finished"));
@@ -105,6 +105,12 @@ fn the_log_commands_and_config_commands_work_without_a_window() {
     let out = c.args(["config", "set", "loudness", "3"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown setting loudness"));
+    let mut c = bin();
+    in_dir(&mut c, d.path());
+    let out = c.args(["config", "set", "player.volume", "101"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("from 0 to 100"), "{err}");
 }
 
 #[test]
