@@ -96,6 +96,13 @@ pub struct ImportReport {
     pub known: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FeedCache {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    pub fresh_until_ms: Option<i64>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct FeedReport {
     pub new: usize,
@@ -343,6 +350,44 @@ impl Store {
                 params![channel_id, now_ms, feed.entries.len() as i64],
             )?;
             Ok(rep)
+        })
+    }
+
+    pub fn feed_cache(&self, channel_id: &str) -> Result<FeedCache> {
+        self.conn
+            .query_row(
+                "SELECT feed_etag, feed_last_modified, feed_fresh_until_ms FROM channels WHERE id = ?1",
+                [channel_id],
+                |r| {
+                    Ok(FeedCache {
+                        etag: r.get(0)?,
+                        last_modified: r.get(1)?,
+                        fresh_until_ms: r.get(2)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(err)
+            .map(Option::unwrap_or_default)
+    }
+
+    pub fn set_feed_cache(&self, channel_id: &str, cache: &FeedCache) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE channels SET feed_etag = ?2, feed_last_modified = ?3, feed_fresh_until_ms = ?4 WHERE id = ?1",
+                params![channel_id, cache.etag, cache.last_modified, cache.fresh_until_ms],
+            )
+            .map(|_| ())
+        })
+    }
+
+    pub fn note_feed_checked(&self, channel_id: &str, now_ms: i64, fresh_until_ms: Option<i64>) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE channels SET refreshed_ms = ?2, refresh_error = NULL, feed_fresh_until_ms = ?3 WHERE id = ?1",
+                params![channel_id, now_ms, fresh_until_ms],
+            )
+            .map(|_| ())
         })
     }
 

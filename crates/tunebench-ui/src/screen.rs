@@ -312,7 +312,8 @@ impl Screen {
         }
     }
 
-    fn volume_row(&mut self, p: &mut Painter, s: &Skin, m: &Model, x: f32, y: f32, w: f32, hits: &mut Hits) -> f32 {
+    fn volume_row(&mut self, p: &mut Painter, s: &Skin, m: &Model, at: Rect, hits: &mut Hits) -> f32 {
+        let (x, y, w) = (at.x, at.y, at.w);
         let v = m.volume;
         let spec = SliderSpec::new(v.min as f32, v.max as f32, v.step as f32);
         if self.volume.spec() != spec {
@@ -408,7 +409,7 @@ impl Screen {
                 let y = seek(p, s, now, g, y + g, art_w) + g;
                 let t = transport_rects(s, g, y, Some(art_w));
                 transport(p, s, &t, m.paused, now.row.liked, hits);
-                self.volume_row(p, s, m, g, t.play.bottom() + g, art_w, hits);
+                self.volume_row(p, s, m, Rect::new(g, t.play.bottom() + g, art_w, 0.0), hits);
             }
             None => empty(p, s, m, Rect::new(g, g, art_w, list_bottom - g)),
         }
@@ -473,7 +474,7 @@ impl Screen {
         let y = seek(p, s, now, body.x, y + g, body.w) + g * 1.5;
         let t = transport_rects(s, body.x, y, Some(body.w));
         transport(p, s, &t, m.paused, now.row.liked, hits);
-        self.volume_row(p, s, m, body.x, t.play.bottom() + g, body.w, hits);
+        self.volume_row(p, s, m, Rect::new(body.x, t.play.bottom() + g, body.w, 0.0), hits);
         if let Some(next) = m.rows.iter().find(|r| r.title != now.row.title) {
             let peek = Rect::new(body.x, full.h - g * 3.2, body.w, g * 2.4);
             glass(p, s, peek, peek.h * 0.5, 0.45);

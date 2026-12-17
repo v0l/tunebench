@@ -260,11 +260,6 @@ pub fn startup_block(config_dir: &Path, store: &tunebench_core::Store, cmd: &str
         ),
         Err(e) => log::error!("store report failed: {e}"),
     }
-    log::info!(
-        "yt-dlp {}: {}",
-        tunebench_core::ytdlp::program(),
-        tunebench_core::ytdlp::version().unwrap_or_else(|e| format!("not usable: {e}"))
-    );
 }
 
 pub fn audio_devices() {

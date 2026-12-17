@@ -436,3 +436,23 @@ fn an_unavailable_track_among_a_thousand_is_skipped_and_stays_unheard_after_mark
     assert!(t.unavailable.is_some());
     assert_eq!(s.report().unwrap().unavailable, 1);
 }
+
+#[test]
+fn an_old_volume_row_becomes_player_volume_and_a_store_without_one_gets_no_row() {
+    let last = SCHEMA.len() - 1;
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join(DB_FILE);
+    let old = Store::open_at(&path, SCHEMA, last).unwrap();
+    old.set_setting("volume", "35").unwrap();
+    drop(old);
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.setting("player.volume").unwrap().as_deref(), Some("35"));
+    assert_eq!(s.setting("volume").unwrap(), None);
+
+    let e = tempfile::tempdir().unwrap();
+    let path = e.path().join(DB_FILE);
+    drop(Store::open_at(&path, SCHEMA, last).unwrap());
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.setting("player.volume").unwrap(), None);
+    assert_eq!(s.setting("volume").unwrap(), None);
+}
