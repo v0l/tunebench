@@ -7,6 +7,8 @@ use winit::platform::android::EventLoopBuilderExtAndroid;
 use crate::{logging, window};
 use tunebench_core::paths::CONFIG_DIR_VAR;
 
+pub const BACKEND_FILE: &str = "wgpu_backend";
+
 pub fn files_dir_for(app: &AndroidApp) -> Option<std::path::PathBuf> {
     app.internal_data_path()
 }
@@ -18,6 +20,9 @@ fn android_main(app: AndroidApp) {
         return;
     };
     unsafe { std::env::set_var(CONFIG_DIR_VAR, &files) };
+    if let Ok(backend) = std::fs::read_to_string(files.join(BACKEND_FILE)) {
+        unsafe { std::env::set_var("WGPU_BACKEND", backend.trim()) };
+    }
     let result = tunebench_core::Store::open_default().and_then(|store| {
         let dir = tunebench_core::paths::config_dir();
         logging::start(&dir, None, None, flexi_logger::Duplicate::Info)?;

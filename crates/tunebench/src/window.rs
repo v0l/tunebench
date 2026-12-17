@@ -820,7 +820,7 @@ impl ApplicationHandler for Ui {
                 return;
             }
         };
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = match instance.create_surface(window.clone()) {
             Ok(s) => s,
             Err(e) => {
