@@ -65,10 +65,12 @@ fn timings() -> Timings {
     }
 }
 
+type Request = (u64, u64, u64);
+
 fn play_from(
     refusing_links: u64,
     from_ms: i64,
-) -> (Vec<PlaybackEvent>, u32, u64, Vec<(u64, u64, u64)>) {
+) -> (Vec<PlaybackEvent>, u32, u64, Vec<Request>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
     let server = common::serve_refusing(&tone(), move |link, start, end| {
