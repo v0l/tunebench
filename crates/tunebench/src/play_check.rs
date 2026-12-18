@@ -87,7 +87,7 @@ pub fn start(
             Err(e) => {
                 store.record_timing(Kind::FirstSound, now_ms(), opened.elapsed(), false)?;
                 let e = redact_urls(&e);
-                if ytdlp::link_gave_out(&e) && attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
+                if ytdlp::link_gave_out(&e) && ytdlp::reopen_attempt(attempt, 0, 0).is_some() {
                     println!(
                         "{}",
                         ytdlp::reopen_line(
@@ -350,6 +350,34 @@ pub fn play_next(first: &str, next: &str, seconds: u64, preload: bool) -> Result
     Ok(())
 }
 
+pub fn reopen_at(
+    store: &Store,
+    target: &Target,
+    resolved: &Resolved,
+    attempt: u32,
+    from: Duration,
+    at: Duration,
+    cause: &str,
+) -> Result<Option<(Player, Resolved, u32)>, String> {
+    let Some(next) = ytdlp::reopen_attempt(attempt, from.as_millis() as i64, at.as_millis() as i64)
+    else {
+        return Ok(None);
+    };
+    println!(
+        "{}",
+        ytdlp::reopen_line(
+            &resolved.video_id,
+            next,
+            at.as_millis() as i64,
+            cause,
+            Some(ytdlp::url_host(&resolved.url))
+        )
+    );
+    let (fresh, _) = resolve_target(store, target, Mode::Audio)?;
+    let player = Player::open(&fresh.url, at, 100)?;
+    Ok(Some((player, fresh, next)))
+}
+
 pub fn play_check(target: &Target, seconds: Option<u64>, from: Option<u64>) -> Result<(), String> {
     Player::set_null_output(true);
     let store = Store::open_default()?;
@@ -362,10 +390,12 @@ pub fn play_check(target: &Target, seconds: Option<u64>, from: Option<u64>) -> R
     let clicked = Instant::now();
     let Started {
         mut player,
-        resolved,
+        mut resolved,
         opened,
         attempts,
     } = start(&store, target, from, tick)?;
+    let mut reopens = attempts;
+    let mut segment_from = from;
     println!(
         "first sound: {} ms after open, {} ms after resolve start, {attempts} attempt(s)",
         player.first_sound().unwrap_or_default().as_millis(),
@@ -401,7 +431,27 @@ pub fn play_check(target: &Target, seconds: Option<u64>, from: Option<u64>) -> R
                     }
                 }
                 PlayerEvent::Ended => ended = true,
-                PlayerEvent::Failed(e) => return Err(redact_urls(&e)),
+                PlayerEvent::Failed(e) => {
+                    let e = redact_urls(&e);
+                    let at = samples
+                        .last()
+                        .map(|(_, p)| *p)
+                        .unwrap_or_default()
+                        .max(segment_from);
+                    if !ytdlp::link_gave_out(&e) {
+                        return Err(e);
+                    }
+                    match reopen_at(&store, target, &resolved, reopens, segment_from, at, &e)? {
+                        Some((p, r, n)) => {
+                            player = p;
+                            resolved = r;
+                            reopens = n;
+                            segment_from = at;
+                            break;
+                        }
+                        None => return Err(e),
+                    }
+                }
                 PlayerEvent::FirstSound { .. } | PlayerEvent::FirstPicture { .. } => {}
             }
         }

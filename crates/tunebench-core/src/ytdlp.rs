@@ -91,10 +91,20 @@ pub fn reopen_line(
     host: Option<&str>,
 ) -> String {
     let status = refusal_status(cause).map_or("none".to_string(), |s| s.to_string());
+    let track = if track.contains("://") {
+        url_host(track)
+    } else {
+        track
+    };
     format!(
         "reopening track={track} attempt={attempt} pos_ms={pos_ms} status={status} host={}",
         host.unwrap_or("?")
     )
+}
+
+pub fn reopen_attempt(attempt: u32, from_ms: i64, at_ms: i64) -> Option<u32> {
+    let attempt = if at_ms > from_ms { 1 } else { attempt };
+    (attempt <= REOPENS_AFTER_REFUSAL).then_some(attempt + 1)
 }
 
 impl ResolveError {
