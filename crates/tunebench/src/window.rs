@@ -845,6 +845,15 @@ impl Ui {
 }
 
 impl ApplicationHandler for Ui {
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        if self.live.take().is_some() {
+            self.thumbs.cache.clear();
+            self.thumbs.fetching.clear();
+            self.picture = None;
+            log::info!("window suspended, drawing surface and textures dropped");
+        }
+    }
+
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.live.is_some() {
             return;

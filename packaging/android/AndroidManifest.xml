@@ -2,7 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.v0l.tunebench">
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="Tunebench"
+        android:label="tunebench"
+        android:icon="@mipmap/ic_launcher"
         android:debuggable="@DEBUGGABLE@"
         android:hasCode="false"
         android:extractNativeLibs="false">

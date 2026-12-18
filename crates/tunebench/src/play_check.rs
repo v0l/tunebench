@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use tunebench_core::mode::Mode;
 use tunebench_core::now_ms;
+use tunebench_core::preload::Resolver;
 use tunebench_core::preload::{Preloader, YtDlp};
 use tunebench_core::redact::redact_urls;
 use tunebench_core::store::Store;
@@ -30,7 +31,7 @@ pub fn start(
     let mut attempt = 0;
     loop {
         attempt += 1;
-        let run = ytdlp::resolve(
+        let run = tunebench_core::preload::PlatformResolver::default().resolve(
             video_id,
             tunebench_core::mode::Mode::Audio,
             &store.deadline(Kind::Resolve)?,
@@ -121,7 +122,11 @@ fn open_mode(
     from: Duration,
     tick: Duration,
 ) -> Result<Opened, String> {
-    let run = ytdlp::resolve(video_id, mode, &store.deadline(Kind::Resolve)?);
+    let run = tunebench_core::preload::PlatformResolver::default().resolve(
+        video_id,
+        mode,
+        &store.deadline(Kind::Resolve)?,
+    );
     store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
     let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;
     println!(

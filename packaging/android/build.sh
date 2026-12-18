@@ -33,9 +33,14 @@ VERSION=$(cargo pkgid -p tunebench | sed 's/.*[#@]//')
 IFS=. read -r MAJOR MINOR PATCH <<<"${VERSION%%[-+]*}"
 CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
 sed "s/@DEBUGGABLE@/$DEBUGGABLE/" packaging/android/AndroidManifest.xml > "$OUT/AndroidManifest.xml"
+mkdir -p "$OUT/compiled"
+for png in packaging/android/res/*/*.png; do
+    "$BT/aapt2" compile -o "$OUT/compiled" "$png"
+done
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" --manifest "$OUT/AndroidManifest.xml" \
     --min-sdk-version 26 --target-sdk-version 34 \
-    --version-code "$CODE" --version-name "$VERSION"
+    --version-code "$CODE" --version-name "$VERSION" \
+    "$OUT"/compiled/*.flat
 python3 - "$OUT" "$LIB" "$ABI" <<'PY'
 import sys, zipfile
 out, lib, abi = sys.argv[1:4]
@@ -52,11 +57,13 @@ else
         --key-pass pass:android --out "$OUT/tunebench.apk" "$OUT/aligned.apk"
 fi
 rm -f "$OUT/tunebench.apk.idsig" "$OUT/base.apk" "$OUT/aligned.apk"
+rm -rf "$OUT/compiled"
 
 LISTING=$(unzip -l "$OUT/tunebench.apk")
 grep -q "lib/$ABI/libtunebench.so" <<<"$LISTING" || { echo "APK has no native library" >&2; exit 1; }
 [ "$(grep -c ' lib/' <<<"$LISTING")" = 1 ] || { echo "APK has native libraries for other ABIs" >&2; exit 1; }
 BADGING=$("$BT/aapt2" dump badging "$OUT/tunebench.apk")
+grep -q "application-icon-[0-9]*:'res/" <<<"$BADGING" || { echo "APK has no launcher icon" >&2; exit 1; }
 if [ -n "${RELEASE:-}" ]; then
     ! grep -q 'application-debuggable' <<<"$BADGING" || { echo "release APK is debuggable" >&2; exit 1; }
 else

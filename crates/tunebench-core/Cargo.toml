@@ -17,6 +17,8 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 log = "0.4"
 ureq = "3"
 url = "2"
+rustypipe = { version = "0.11.4", default-features = false, features = ["rustls-tls-native-roots"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time"] }
 
 [dev-dependencies]
 tempfile = "3"

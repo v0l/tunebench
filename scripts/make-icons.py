@@ -11,6 +11,7 @@ TOP = (0x3B, 0x4A, 0x7A)
 BOTTOM = (0x14, 0x1A, 0x30)
 INK = (0xF1, 0xEC, 0xE4, 255)
 SCALE = 4
+ANDROID_DENSITIES = [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]
 
 
 def render(px):
@@ -59,6 +60,10 @@ def main():
     write_icns(root / "packaging/macos/icon.icns")
     (root / "packaging/linux").mkdir(parents=True, exist_ok=True)
     (root / "packaging/linux/tunebench.png").write_bytes(png(256))
+    for density, px in ANDROID_DENSITIES:
+        folder = root / f"packaging/android/res/mipmap-{density}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "ic_launcher.png").write_bytes(png(px))
 
 
 main()

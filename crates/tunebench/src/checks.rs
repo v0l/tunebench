@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use tunebench_core::config::Key;
 use tunebench_core::net;
+use tunebench_core::preload::Resolver;
 use tunebench_core::store::Store;
 use tunebench_core::timing::Kind;
 use tunebench_core::{import, now_ms, ytdlp};
@@ -90,7 +91,11 @@ fn check_in(
     let Some(t) = queue.first() else {
         return Err("no track to resolve: every feed was empty or failed".into());
     };
-    let run = ytdlp::resolve(&t.video_id, tunebench_core::mode::Mode::Audio, &deadline);
+    let run = tunebench_core::preload::PlatformResolver::default().resolve(
+        &t.video_id,
+        tunebench_core::mode::Mode::Audio,
+        &deadline,
+    );
     store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
     match run.result {
         Ok(r) => {

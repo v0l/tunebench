@@ -28,10 +28,32 @@ impl Resolver for PlaybackOff {
     }
 }
 
-#[cfg(not(target_os = "android"))]
-pub type PlatformResolver = YtDlp;
-#[cfg(target_os = "android")]
-pub type PlatformResolver = PlaybackOff;
+pub type PlatformResolver = Native;
+
+#[derive(Default)]
+pub struct Native;
+
+impl Resolver for Native {
+    fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
+        crate::native_resolver::resolve(video_id, mode, deadline)
+    }
+}
+
+#[derive(Default)]
+pub struct NativeThenYtDlp;
+
+impl Resolver for NativeThenYtDlp {
+    fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
+        let native = crate::native_resolver::resolve(video_id, mode, deadline);
+        match &native.result {
+            Err(e) if !e.marks_unavailable() => {
+                log::warn!("{video_id}: native resolve failed ({e}), trying yt-dlp");
+                ytdlp::resolve(video_id, mode, deadline)
+            }
+            _ => native,
+        }
+    }
+}
 
 impl Resolver for YtDlp {
     fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
