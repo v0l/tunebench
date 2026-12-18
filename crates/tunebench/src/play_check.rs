@@ -9,7 +9,28 @@ use tunebench_core::store::Store;
 use tunebench_core::timing::{Deadline, Kind};
 use tunebench_core::ytdlp::{self, Resolved};
 
+use crate::cli::Target;
 use crate::player::{Player, PlayerEvent};
+
+fn resolve_target(
+    store: &Store,
+    target: &Target,
+    mode: Mode,
+) -> Result<(Resolved, Duration), String> {
+    match target {
+        Target::Url(url) => Ok((ytdlp::direct(url, mode.is_video()), Duration::ZERO)),
+        Target::Id(id) => {
+            let run = tunebench_core::preload::PlatformResolver::default().resolve(
+                id,
+                mode,
+                &store.deadline(Kind::Resolve)?,
+            );
+            store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
+            let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;
+            Ok((resolved, run.took))
+        }
+    }
+}
 
 pub fn poll_tick() -> Duration {
     lumina_video_core::packet_audio::NULL_OUTPUT_PERIOD
@@ -24,23 +45,17 @@ pub struct Started {
 
 pub fn start(
     store: &Store,
-    video_id: &str,
+    target: &Target,
     from: Duration,
     tick: Duration,
 ) -> Result<Started, String> {
     let mut attempt = 0;
     loop {
         attempt += 1;
-        let run = tunebench_core::preload::PlatformResolver::default().resolve(
-            video_id,
-            tunebench_core::mode::Mode::Audio,
-            &store.deadline(Kind::Resolve)?,
-        );
-        store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
-        let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;
+        let (resolved, took) = resolve_target(store, target, Mode::Audio)?;
         println!(
             "resolve {attempt}: {} ms, {} {} {} Hz {} ch, {} s",
-            run.took.as_millis(),
+            took.as_millis(),
             resolved.container.as_deref().unwrap_or("?"),
             resolved.codec.as_deref().unwrap_or("?"),
             resolved
@@ -117,18 +132,12 @@ type Opened = (
 
 fn open_mode(
     store: &Store,
-    video_id: &str,
+    target: &Target,
     mode: Mode,
     from: Duration,
     tick: Duration,
 ) -> Result<Opened, String> {
-    let run = tunebench_core::preload::PlatformResolver::default().resolve(
-        video_id,
-        mode,
-        &store.deadline(Kind::Resolve)?,
-    );
-    store.record_timing(Kind::Resolve, now_ms(), run.took, run.result.is_ok())?;
-    let resolved = run.result.map_err(|e| format!("resolve: {e}"))?;
+    let (resolved, took) = resolve_target(store, target, mode)?;
     println!(
         "resolve ({}): {} ms, picture {}, {} {}",
         if mode.is_video() {
@@ -136,7 +145,7 @@ fn open_mode(
         } else {
             "audio only"
         },
-        run.took.as_millis(),
+        took.as_millis(),
         resolved.picture,
         resolved.container.as_deref().unwrap_or("?"),
         resolved.codec.as_deref().unwrap_or("?"),
@@ -195,7 +204,7 @@ fn describe_open(label: &str, player: &Player, sound: Option<Duration>, picture:
 }
 
 pub fn play_video(
-    video_id: &str,
+    target: &Target,
     audio_only: bool,
     area: Option<u32>,
     seconds: u64,
@@ -206,8 +215,7 @@ pub fn play_video(
     let tick = poll_tick();
     let video = !audio_only;
     let mode = Mode::for_setting(video, area);
-    let (mut player, _, _, sound, picture) =
-        open_mode(&store, video_id, mode, Duration::ZERO, tick)?;
+    let (mut player, _, _, sound, picture) = open_mode(&store, target, mode, Duration::ZERO, tick)?;
     describe_open(
         if video { "video" } else { "audio only" },
         &player,
@@ -256,7 +264,7 @@ pub fn play_video(
         let other = Mode::for_setting(!video, area);
         drop(player);
         let gap = Instant::now();
-        let (mut player, _, _, sound, picture) = open_mode(&store, video_id, other, at, tick)?;
+        let (mut player, _, _, sound, picture) = open_mode(&store, target, other, at, tick)?;
         println!(
             "switch gap: {} ms until sound again (resume at {} ms)",
             gap.elapsed().as_millis(),
@@ -286,7 +294,8 @@ pub fn play_next(first: &str, next: &str, seconds: u64, preload: bool) -> Result
     let store = Store::open_default()?;
     let tick = poll_tick();
     let resolve_deadline = store.deadline(Kind::Resolve)?;
-    let Started { mut player, .. } = start(&store, first, Duration::ZERO, tick)?;
+    let Started { mut player, .. } =
+        start(&store, &Target::Id(first.to_string()), Duration::ZERO, tick)?;
     let mut preloader = Preloader::new(YtDlp);
     if preload {
         preloader.want(Some(next));
@@ -332,7 +341,7 @@ pub fn play_next(first: &str, next: &str, seconds: u64, preload: bool) -> Result
     Ok(())
 }
 
-pub fn play_check(video_id: &str, seconds: Option<u64>, from: Option<u64>) -> Result<(), String> {
+pub fn play_check(target: &Target, seconds: Option<u64>, from: Option<u64>) -> Result<(), String> {
     Player::set_null_output(true);
     let store = Store::open_default()?;
     let tick = poll_tick();
@@ -347,7 +356,7 @@ pub fn play_check(video_id: &str, seconds: Option<u64>, from: Option<u64>) -> Re
         resolved,
         opened,
         attempts,
-    } = start(&store, video_id, from, tick)?;
+    } = start(&store, target, from, tick)?;
     println!(
         "first sound: {} ms after open, {} ms after resolve start, {attempts} attempt(s)",
         player.first_sound().unwrap_or_default().as_millis(),

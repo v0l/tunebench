@@ -10,7 +10,7 @@ mod picture;
 mod play_check;
 mod playback;
 #[cfg(not(target_os = "android"))]
-mod player;
+pub mod player;
 #[cfg(target_os = "android")]
 #[path = "player_off.rs"]
 mod player;
@@ -75,11 +75,21 @@ use play_check as play_cmds;
 mod play_cmds {
     use crate::player::OFF;
 
-    pub fn play_check(_: &str, _: Option<u64>, _: Option<u64>) -> Result<(), String> {
+    pub fn play_check(
+        _: &crate::cli::Target,
+        _: Option<u64>,
+        _: Option<u64>,
+    ) -> Result<(), String> {
         Err(OFF.into())
     }
 
-    pub fn play_video(_: &str, _: bool, _: Option<u32>, _: u64, _: bool) -> Result<(), String> {
+    pub fn play_video(
+        _: &crate::cli::Target,
+        _: bool,
+        _: Option<u32>,
+        _: u64,
+        _: bool,
+    ) -> Result<(), String> {
         Err(OFF.into())
     }
 
@@ -138,17 +148,17 @@ fn run(cmd: Cmd) -> Result<(), String> {
         Cmd::Check { subscriptions, all } => checks::check(&subscriptions, all),
         Cmd::DbCheck => checks::db_check(),
         Cmd::PlayCheck {
-            video_id,
+            target,
             seconds,
             from,
-        } => play_cmds::play_check(&video_id, seconds, from),
+        } => play_cmds::play_check(&target, seconds, from),
         Cmd::PlayVideo {
-            video_id,
+            target,
             audio_only,
             area,
             seconds,
             switch,
-        } => play_cmds::play_video(&video_id, audio_only, area, seconds, switch),
+        } => play_cmds::play_video(&target, audio_only, area, seconds, switch),
         Cmd::PlayNext {
             first,
             next,

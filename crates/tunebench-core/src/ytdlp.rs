@@ -37,6 +37,25 @@ pub enum ResolveError {
 
 pub const REOPENS_AFTER_REFUSAL: u32 = 1;
 
+pub fn direct(url: &str, picture: bool) -> Resolved {
+    Resolved {
+        video_id: url.to_string(),
+        url: url.to_string(),
+        duration: None,
+        uploader: None,
+        channel_id: None,
+        format_id: None,
+        container: None,
+        codec: None,
+        bitrate_kbps: None,
+        sample_rate: None,
+        channels: None,
+        headers: Vec::new(),
+        expires_ms: None,
+        picture,
+    }
+}
+
 pub fn open_was_refused(player_error: &str) -> bool {
     player_error.contains("403")
 }
@@ -277,6 +296,15 @@ mod tests {
     use super::*;
 
     const OUT: &str = r#"{"id": "vid00000001", "url": "https://example.invalid/videoplayback?expire=1797439163&itag=251&source=youtube", "duration": 296, "uploader": "Made Up Beats", "channel_id": "UCaaaaaaaaaaaaaaaaaaaaaa", "format_id": "251", "ext": "webm", "acodec": "opus", "abr": 129.4, "asr": 48000, "audio_channels": 2, "http_headers": {"User-Agent": "UA", "Accept": "*/*"}}"#;
+
+    #[test]
+    fn a_direct_url_becomes_a_resolved_record_without_a_resolver() {
+        let r = direct("https://stream.mux.com/abc.m3u8", true);
+        assert_eq!(r.url, "https://stream.mux.com/abc.m3u8");
+        assert!(r.picture);
+        assert_eq!(r.duration, None);
+        assert!(!direct("https://stream.mux.com/abc.m3u8", false).picture);
+    }
 
     #[test]
     fn opus_is_asked_for_first_and_any_best_audio_is_the_fallback() {
