@@ -255,7 +255,7 @@ fn link_serves_byte(url: &str, last: u64, deadline: &Deadline) -> Option<bool> {
     let status = resp.status().as_u16();
     match status {
         200 | 206 => Some(true),
-        401 | 403 | 410 => Some(false),
+        s if crate::probe::is_refusal(s) => Some(false),
         _ => None,
     }
 }

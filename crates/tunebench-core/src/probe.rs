@@ -30,7 +30,14 @@ fn ranged(
             request = request.header(name, value);
         }
     }
-    request.call().ok()
+    let response = request.call().ok()?;
+    log::info!(
+        "probe track={} byte={first} status={} host={}",
+        resolved.video_id,
+        response.status().as_u16(),
+        ytdlp::url_host(&resolved.url)
+    );
+    Some(response)
 }
 
 fn total_bytes(response: &ureq::http::Response<ureq::Body>) -> Option<u64> {
@@ -86,11 +93,6 @@ pub fn probe_at(resolved: &Resolved, pos_ms: i64, limit: Option<Duration>) -> Pr
         return Probe::NotProbed;
     };
     let status = response.status().as_u16();
-    log::info!(
-        "probe track={} pos_ms={pos_ms} status={status} host={}",
-        resolved.video_id,
-        ytdlp::url_host(&resolved.url)
-    );
     if is_refusal(status) {
         Probe::Refused(status)
     } else {

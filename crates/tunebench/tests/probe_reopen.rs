@@ -3,8 +3,8 @@
 mod common;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tunebench::playback::LuminaPlayback;
@@ -65,8 +65,14 @@ fn timings() -> Timings {
     }
 }
 
-fn play_from(refusing_links: u64, from_ms: i64) -> (Vec<PlaybackEvent>, u32, u64) {
-    let server = common::serve_refusing(&tone(), move |link, start, _| {
+fn play_from(
+    refusing_links: u64,
+    from_ms: i64,
+) -> (Vec<PlaybackEvent>, u32, u64, Vec<(u64, u64, u64)>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let server = common::serve_refusing(&tone(), move |link, start, end| {
+        log.lock().unwrap().push((link, start, end));
         link <= refusing_links && start > 0
     });
     let links = Arc::new(AtomicU32::new(0));
@@ -93,27 +99,45 @@ fn play_from(refusing_links: u64, from_ms: i64) -> (Vec<PlaybackEvent>, u32, u64
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    let requests = seen.lock().unwrap().clone();
     (
         events,
         links.load(Ordering::SeqCst),
         server.refused.load(Ordering::SeqCst),
+        requests,
     )
 }
 
 #[test]
 fn two_urls_that_refuse_the_position_are_probed_and_dropped_before_the_player_opens_the_third() {
-    let (events, links, refused) = play_from(2, 10_000);
+    let (events, links, refused, requests) = play_from(2, 10_000);
     assert!(events.contains(&PlaybackEvent::Ended), "{events:?}");
     assert_eq!(links, 3, "two probed urls then the url that serves");
     assert_eq!(
         refused, 2,
         "only the probes were refused, the player never was"
     );
+    let probes_at_position: Vec<u64> = requests
+        .iter()
+        .filter(|(_, s, e)| s == e && *s > 0)
+        .map(|(l, _, _)| *l)
+        .collect();
+    assert_eq!(probes_at_position, vec![1, 2, 3], "{requests:?}");
+    let player_links: std::collections::BTreeSet<u64> = requests
+        .iter()
+        .filter(|(_, s, e)| e > s)
+        .map(|(l, _, _)| *l)
+        .collect();
+    assert_eq!(
+        player_links.into_iter().collect::<Vec<_>>(),
+        vec![3],
+        "{requests:?}"
+    );
 }
 
 #[test]
 fn a_track_whose_urls_all_refuse_the_position_fails_after_the_reopen_limit_of_probes() {
-    let (events, links, _) = play_from(u64::MAX, 10_000);
+    let (events, links, _, _) = play_from(u64::MAX, 10_000);
     assert!(
         events
             .iter()
