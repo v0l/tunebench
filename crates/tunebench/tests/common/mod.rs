@@ -10,16 +10,26 @@ pub struct CappedServer {
     pub refused: Arc<AtomicU64>,
 }
 
+#[allow(dead_code)]
 pub fn serve(
     file: &Path,
     cap: impl Fn(u64) -> Option<u64> + Send + Sync + 'static,
+) -> CappedServer {
+    serve_refusing(file, move |link, _, end| {
+        cap(link).is_some_and(|c| end >= c)
+    })
+}
+
+pub fn serve_refusing(
+    file: &Path,
+    refuse: impl Fn(u64, u64, u64) -> bool + Send + Sync + 'static,
 ) -> CappedServer {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let refused = Arc::new(AtomicU64::new(0));
     let counter = refused.clone();
     let body = Arc::new(std::fs::read(file).unwrap());
-    let cap = Arc::new(cap);
+    let cap = Arc::new(refuse);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
@@ -54,7 +64,7 @@ pub fn serve(
                     .nth(1)
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(0);
-                if cap(link).is_some_and(|c| end >= c) {
+                if cap(link, start, end) {
                     refused.fetch_add(1, Ordering::SeqCst);
                     let _ = stream.write_all(
                         b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
