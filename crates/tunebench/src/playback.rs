@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use tunebench_core::mode::Mode;
 use tunebench_core::preload::{PlatformResolver, Preloader, Resolver};
+use tunebench_core::probe::{Verdict, vet_reopen};
 use tunebench_core::progress::Progress;
 use tunebench_core::store::Track;
 use tunebench_core::timing::Deadline;
@@ -313,6 +314,25 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                             "no format with a picture",
                         );
                         return std::mem::take(&mut self.events);
+                    }
+                    match vet_reopen(&r, attempt, from_ms, self.timings.resolve.limit) {
+                        Verdict::Open => {}
+                        Verdict::ResolveAgain {
+                            attempt: next,
+                            line,
+                        } => {
+                            log::info!("{line}");
+                            self.resolve(video_id, from_ms, next);
+                            return std::mem::take(&mut self.events);
+                        }
+                        Verdict::GiveUp(cause) => {
+                            log::warn!("{video_id}: {cause}; giving up");
+                            self.events.push(PlaybackEvent::Failed {
+                                unavailable: false,
+                                reason: cause,
+                            });
+                            return std::mem::take(&mut self.events);
+                        }
                     }
                     self.open(r, mode, from_ms);
                     if self.player.is_some() {

@@ -8,6 +8,7 @@ pub mod native_resolver;
 pub mod net;
 pub mod paths;
 pub mod preload;
+pub mod probe;
 pub mod progress;
 pub mod redact;
 pub mod refresh;

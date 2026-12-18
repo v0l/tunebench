@@ -4,6 +4,7 @@ use tunebench_core::mode::Mode;
 use tunebench_core::now_ms;
 use tunebench_core::preload::Resolver;
 use tunebench_core::preload::{Preloader, YtDlp};
+use tunebench_core::probe::{Verdict, vet_reopen};
 use tunebench_core::redact::redact_urls;
 use tunebench_core::store::Store;
 use tunebench_core::timing::{Deadline, Kind};
@@ -11,6 +12,31 @@ use tunebench_core::ytdlp::{self, Resolved};
 
 use crate::cli::Target;
 use crate::player::{Player, PlayerEvent};
+
+fn resolve_vetted(
+    store: &Store,
+    target: &Target,
+    mode: Mode,
+    from: Duration,
+    mut attempt: u32,
+) -> Result<(Resolved, Duration, u32), String> {
+    let at_ms = from.as_millis() as i64;
+    let limit = store.deadline(Kind::Resolve)?.limit;
+    loop {
+        let (resolved, took) = resolve_target(store, target, mode)?;
+        match vet_reopen(&resolved, attempt, at_ms, limit) {
+            Verdict::Open => return Ok((resolved, took, attempt)),
+            Verdict::ResolveAgain {
+                attempt: next,
+                line,
+            } => {
+                println!("{line}");
+                attempt = next;
+            }
+            Verdict::GiveUp(cause) => return Err(cause),
+        }
+    }
+}
 
 fn resolve_target(
     store: &Store,
@@ -52,7 +78,8 @@ pub fn start(
     let mut attempt = 0;
     loop {
         attempt += 1;
-        let (resolved, took) = resolve_target(store, target, Mode::Audio)?;
+        let (resolved, took, probed) = resolve_vetted(store, target, Mode::Audio, from, attempt)?;
+        attempt = probed;
         println!(
             "resolve {attempt}: {} ms, {} {} {} Hz {} ch, {} s",
             took.as_millis(),
@@ -146,7 +173,7 @@ fn open_mode(
     from: Duration,
     tick: Duration,
 ) -> Result<Opened, String> {
-    let (resolved, took) = resolve_target(store, target, mode)?;
+    let (resolved, took, _) = resolve_vetted(store, target, mode, from, 1)?;
     println!(
         "resolve ({}): {} ms, picture {}, {} {}",
         if mode.is_video() {
@@ -373,7 +400,7 @@ pub fn reopen_at(
             Some(ytdlp::url_host(&resolved.url))
         )
     );
-    let (fresh, _) = resolve_target(store, target, Mode::Audio)?;
+    let (fresh, _, next) = resolve_vetted(store, target, Mode::Audio, at, next)?;
     let player = Player::open(&fresh.url, at, 100)?;
     Ok(Some((player, fresh, next)))
 }
