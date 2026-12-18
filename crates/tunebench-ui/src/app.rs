@@ -58,7 +58,6 @@ pub enum View {
 }
 
 pub const SEEK_STEP_S: u64 = 10;
-pub const EARLY_END_MARGIN_MS: i64 = SEEK_STEP_S as i64 * 1000;
 pub const VOLUME_STEPS_ACROSS: u32 = 20;
 
 pub fn volume_step(range: &std::ops::RangeInclusive<u32>) -> u32 {
@@ -161,7 +160,6 @@ pub struct App<P: Playback> {
     pub export_to: std::path::PathBuf,
     pub last_export: Option<std::path::PathBuf>,
     loaded: Option<String>,
-    early_reopen: Option<(String, i64)>,
     preload_stale: bool,
     keymap: KeyMap<Action>,
 }
@@ -183,7 +181,6 @@ impl<P: Playback> App<P> {
             export_to: std::env::temp_dir().join(EXPORT_FILE),
             last_export: None,
             loaded: None,
-            early_reopen: None,
             preload_stale: true,
             keymap: keymap(),
         };
@@ -437,33 +434,6 @@ impl<P: Playback> App<P> {
         Ok(())
     }
 
-    fn ended_early(&mut self, id: &str) -> bool {
-        let at = self.player.position_ms();
-        let known = self.now.as_ref().and_then(|n| n.track.duration_ms);
-        let early = known.is_some_and(|d| at + EARLY_END_MARGIN_MS < d);
-        let progressed = self
-            .early_reopen
-            .as_ref()
-            .is_none_or(|(last, from)| last != id || at > *from);
-        if !(early && progressed) {
-            return false;
-        }
-        log::warn!(
-            "{id} ended at {at} ms of {} ms, reopening it there",
-            known.unwrap_or_default()
-        );
-        self.early_reopen = Some((id.to_string(), at));
-        let saved = self.store.set_position(id, at);
-        let reopened = saved
-            .and_then(|_| self.reload())
-            .and_then(|_| self.restart_player());
-        if let Err(e) = reopened {
-            log::warn!("{e}");
-            return false;
-        }
-        true
-    }
-
     fn restart_player(&mut self) -> Result<(), String> {
         self.loaded = None;
         self.player.stop();
@@ -505,10 +475,6 @@ impl<P: Playback> App<P> {
                 }
                 PlaybackEvent::Ended => {
                     if let Some(id) = self.current_id() {
-                        if self.ended_early(&id) {
-                            return Ok(());
-                        }
-                        self.early_reopen = None;
                         self.store.move_past(&id, now_ms)?;
                         self.reload()?;
                         self.restart_player()?;
@@ -740,50 +706,6 @@ mod tests {
         a.tick(5).unwrap();
         assert_eq!(current(&a), "v2");
         assert_eq!(a.store.track("v1").unwrap().unwrap().listened_ms, Some(5));
-    }
-
-    #[test]
-    fn an_end_far_before_the_known_length_reopens_the_track_there_instead_of_skipping() {
-        let d = tempfile::tempdir().unwrap();
-        let mut a = app(d.path());
-        a.store.set_duration("v1", 37_000).unwrap();
-        a.reload().unwrap();
-        a.act(Action::PlayPause, 1).unwrap();
-        a.player.position = 17_000;
-        a.player.events.push(PlaybackEvent::Ended);
-        a.tick(5).unwrap();
-        assert_eq!(current(&a), "v1");
-        assert_eq!(a.player.loaded.last().unwrap(), &("v1".to_string(), 17_000));
-        assert!(a.store.track("v1").unwrap().unwrap().is_unheard());
-    }
-
-    #[test]
-    fn an_early_end_that_does_not_move_on_is_not_reopened_forever() {
-        let d = tempfile::tempdir().unwrap();
-        let mut a = app(d.path());
-        a.store.set_duration("v1", 37_000).unwrap();
-        a.reload().unwrap();
-        a.act(Action::PlayPause, 1).unwrap();
-        a.player.position = 17_000;
-        a.player.events.push(PlaybackEvent::Ended);
-        a.tick(5).unwrap();
-        a.player.events.push(PlaybackEvent::Ended);
-        a.tick(6).unwrap();
-        assert_eq!(current(&a), "v2");
-        assert_eq!(a.store.track("v1").unwrap().unwrap().listened_ms, Some(6));
-    }
-
-    #[test]
-    fn an_end_near_the_known_length_moves_on() {
-        let d = tempfile::tempdir().unwrap();
-        let mut a = app(d.path());
-        a.store.set_duration("v1", 37_000).unwrap();
-        a.reload().unwrap();
-        a.act(Action::PlayPause, 1).unwrap();
-        a.player.position = 36_500;
-        a.player.events.push(PlaybackEvent::Ended);
-        a.tick(5).unwrap();
-        assert_eq!(current(&a), "v2");
     }
 
     #[test]
