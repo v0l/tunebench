@@ -10,6 +10,7 @@ pub struct CappedServer {
     pub refused: Arc<AtomicU64>,
 }
 
+#[allow(dead_code)]
 pub fn serve(
     file: &Path,
     cap: impl Fn(u64) -> Option<u64> + Send + Sync + 'static,
