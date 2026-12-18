@@ -41,6 +41,14 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
     ),
     ("DAY_MS", "milliseconds in a day, a unit fact"),
     (
+        "BITS_PER_KILOBIT",
+        "a unit fact: YouTube reports stream bitrate in bits per second and the resolved record keeps kilobits",
+    ),
+    (
+        "MILLIS_PER_SECOND",
+        "a unit fact: stream links expire in seconds and the record keeps milliseconds",
+    ),
+    (
         "PHONE_CANVAS_DP",
         "design canvas width of the phone layout in dp, scaled to the window",
     ),

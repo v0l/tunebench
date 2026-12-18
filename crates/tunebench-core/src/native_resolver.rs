@@ -71,8 +71,8 @@ pub fn into_resolved(
     player: &VideoPlayer,
     now_ms: i64,
 ) -> Result<Resolved, ResolveError> {
-    let duration = Some(Duration::from_secs(u64::from(player.details.duration)))
-        .filter(|d| !d.is_zero());
+    let duration =
+        Some(Duration::from_secs(u64::from(player.details.duration))).filter(|d| !d.is_zero());
     let expires_ms = Some(now_ms + i64::from(player.expires_in_seconds) * MILLIS_PER_SECOND);
     let base = |url: String, format_id: u32, container: &str| Resolved {
         video_id: video_id.to_string(),
@@ -152,12 +152,14 @@ fn resolve_inner(
     let fetch = query.player(video_id);
     let player = runtime().block_on(async {
         match deadline.limit {
-            Some(limit) => tokio::time::timeout(limit, fetch).await.map_err(|_| {
-                ResolveError::Hung {
-                    after: started.elapsed(),
-                    deadline: deadline.describe(),
-                }
-            })?,
+            Some(limit) => {
+                tokio::time::timeout(limit, fetch)
+                    .await
+                    .map_err(|_| ResolveError::Hung {
+                        after: started.elapsed(),
+                        deadline: deadline.describe(),
+                    })?
+            }
             None => fetch.await,
         }
         .map_err(|e| classify(&e))

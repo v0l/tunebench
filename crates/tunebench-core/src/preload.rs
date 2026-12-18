@@ -28,7 +28,7 @@ impl Resolver for PlaybackOff {
     }
 }
 
-pub type PlatformResolver = Native;
+pub type PlatformResolver = NativeThenYtDlp;
 
 #[derive(Default)]
 pub struct Native;
@@ -45,12 +45,19 @@ pub struct NativeThenYtDlp;
 impl Resolver for NativeThenYtDlp {
     fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
         let native = crate::native_resolver::resolve(video_id, mode, deadline);
-        match &native.result {
-            Err(e) if !e.marks_unavailable() => {
-                log::warn!("{video_id}: native resolve failed ({e}), trying yt-dlp");
-                ytdlp::resolve(video_id, mode, deadline)
-            }
-            _ => native,
+        let needs_manifest = mode.is_video() && native.result.as_ref().is_ok_and(|r| !r.picture);
+        let failed = native
+            .result
+            .as_ref()
+            .is_err_and(|e| !e.marks_unavailable());
+        if !(needs_manifest || failed) {
+            return native;
+        }
+        log::info!("{video_id}: native resolve gave no usable stream, trying yt-dlp");
+        let fallback = ytdlp::resolve(video_id, mode, deadline);
+        match (&fallback.result, &native.result) {
+            (Err(_), Ok(_)) => native,
+            _ => fallback,
         }
     }
 }
