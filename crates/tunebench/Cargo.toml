@@ -46,8 +46,8 @@ tracing = { version = "0.1", default-features = false, features = ["log", "std"]
 lumina-video-core = { default-features = false, features = ["ffmpeg", "device-audio"], git = "https://github.com/v0l/lumina-video.git", rev = "35ce2a3a1289b25c73ebe9c9731e9f69f568bdcc" }
 
 [target.'cfg(target_os = "android")'.dependencies]
-winit = { version = "0.30", features = ["android-native-activity"] }
-android-activity = { version = "0.6", features = ["native-activity"] }
+winit = { version = "0.30", features = ["android-game-activity"] }
+android-activity = { version = "0.6", features = ["game-activity"] }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }
 
 [lib]
