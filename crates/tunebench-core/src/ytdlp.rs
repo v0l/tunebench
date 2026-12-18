@@ -68,6 +68,35 @@ pub fn link_gave_out(player_error: &str) -> bool {
     open_was_refused(player_error) || stream_read_failed(player_error)
 }
 
+pub fn url_host(url: &str) -> &str {
+    url.split("://")
+        .nth(1)
+        .and_then(|r| r.split(['/', '?']).next())
+        .unwrap_or("?")
+}
+
+pub fn refusal_status(player_error: &str) -> Option<u16> {
+    let rest = player_error.split("HTTP status ").nth(1)?;
+    rest.split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+pub fn reopen_line(
+    track: &str,
+    attempt: u32,
+    pos_ms: i64,
+    cause: &str,
+    host: Option<&str>,
+) -> String {
+    let status = refusal_status(cause).map_or("none".to_string(), |s| s.to_string());
+    format!(
+        "reopening track={track} attempt={attempt} pos_ms={pos_ms} status={status} host={}",
+        host.unwrap_or("?")
+    )
+}
+
 impl ResolveError {
     pub fn marks_unavailable(&self) -> bool {
         matches!(self, ResolveError::Unavailable(_))
@@ -301,6 +330,18 @@ pub fn parse(video_id: &str, mode: Mode, stdout: &str) -> Result<Resolved, Resol
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_reopen_line_names_host_and_status_but_never_the_query() {
+        let cause = "range request at 1105106 of 3000000 bytes refused with HTTP status 403, the url will not serve more";
+        let host = super::url_host("https://rr3.googlevideo.com/videoplayback?sig=SECRET&expire=1");
+        let line = super::reopen_line("tN88mubQKBs", 2, 55_000, cause, Some(host));
+        assert_eq!(
+            line,
+            "reopening track=tN88mubQKBs attempt=2 pos_ms=55000 status=403 host=rr3.googlevideo.com"
+        );
+        assert!(!line.contains('?') && !line.contains("SECRET"));
+    }
+
     use super::*;
 
     const OUT: &str = r#"{"id": "vid00000001", "url": "https://example.invalid/videoplayback?expire=1797439163&itag=251&source=youtube", "duration": 296, "uploader": "Made Up Beats", "channel_id": "UCaaaaaaaaaaaaaaaaaaaaaa", "format_id": "251", "ext": "webm", "acodec": "opus", "abr": 129.4, "asr": 48000, "audio_channels": 2, "http_headers": {"User-Agent": "UA", "Accept": "*/*"}}"#;

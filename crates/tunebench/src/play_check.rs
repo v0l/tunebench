@@ -88,7 +88,16 @@ pub fn start(
                 store.record_timing(Kind::FirstSound, now_ms(), opened.elapsed(), false)?;
                 let e = redact_urls(&e);
                 if ytdlp::link_gave_out(&e) && attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
-                    println!("open {attempt} refused ({e}), resolving again");
+                    println!(
+                        "{}",
+                        ytdlp::reopen_line(
+                            &resolved.video_id,
+                            attempt + 1,
+                            from.as_millis() as i64,
+                            &e,
+                            Some(ytdlp::url_host(&resolved.url))
+                        )
+                    );
                     continue;
                 }
                 return Err(format!("no sound after {attempt} attempts: {e}"));

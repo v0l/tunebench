@@ -55,6 +55,7 @@ pub struct LuminaPlayback<R: Resolver = PlatformResolver> {
     player: Option<Player>,
     pending: Option<Pending>,
     pending_reopen: Option<Opening>,
+    host: Option<String>,
     paused: bool,
     volume: u32,
     position_ms: i64,
@@ -95,6 +96,7 @@ impl<R: Resolver> LuminaPlayback<R> {
             player: None,
             pending: None,
             pending_reopen: None,
+            host: None,
             paused: true,
             volume: *crate::player::volume_range().end(),
             position_ms: 0,
@@ -166,6 +168,7 @@ impl<R: Resolver> LuminaPlayback<R> {
             self.events
                 .push(PlaybackEvent::Duration(d.as_millis() as i64));
         }
+        self.host = Some(ytdlp::url_host(&r.url).to_string());
         let start = Duration::from_millis(from_ms.max(0) as u64);
         let opened = match mode {
             Mode::Video { height } if r.picture => {
@@ -387,7 +390,7 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                                 let attempt = attempt_after_stall(p.attempt, p.from_ms, at);
                                 if attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
                                     log::warn!("{} refused mid track at {at} ms: {e}", p.video_id);
-                                    reopen = Some((p.video_id, at, attempt + 1));
+                                    reopen = Some((p.video_id, at, attempt + 1, e.clone()));
                                 } else {
                                     self.events.push(PlaybackEvent::Failed {
                                         unavailable: false,
@@ -403,7 +406,12 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                                 if ytdlp::link_gave_out(&e)
                                     && o.attempt <= ytdlp::REOPENS_AFTER_REFUSAL =>
                             {
-                                reopen = Some((o.video_id, o.from_ms, o.attempt + 1));
+                                reopen = Some((
+                                    o.video_id,
+                                    o.from_ms,
+                                    o.attempt + 1,
+                                    "no sound".to_string(),
+                                ));
                             }
                             _ => self.events.push(PlaybackEvent::Failed {
                                 unavailable: false,
@@ -441,7 +449,7 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                 ));
             }
             if o.attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
-                reopen = Some((o.video_id, o.from_ms, o.attempt + 1));
+                reopen = Some((o.video_id, o.from_ms, o.attempt + 1, "no sound".to_string()));
             } else {
                 self.player = None;
                 self.events.push(PlaybackEvent::Failed {
@@ -475,7 +483,7 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                     "{} stalled mid track: {cause}; reopening from {at} ms",
                     p.video_id
                 );
-                reopen = Some((p.video_id, at, attempt + 1));
+                reopen = Some((p.video_id, at, attempt + 1, cause.clone()));
             } else {
                 log::warn!("{} stalled mid track again: {cause}; giving up", p.video_id);
                 self.player = None;
@@ -485,8 +493,11 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                 });
             }
         }
-        if let Some((id, from, attempt)) = reopen {
-            log::info!("reopening {id}: attempt {attempt} with a fresh link");
+        if let Some((id, from, attempt, cause)) = reopen {
+            log::info!(
+                "{}",
+                ytdlp::reopen_line(&id, attempt, from, &cause, self.host.as_deref())
+            );
             self.player = None;
             self.start_span = None;
             self.playing = None;
