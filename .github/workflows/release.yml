@@ -291,3 +291,10 @@ jobs:
           tag_name: ${{ github.ref_name }}
           body_path: notes.md
           files: dist/*
+      - uses: v0l/apt-publish@v1
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        with:
+          project: tunebench
+          debs: dist/*.deb
+          user: ${{ secrets.APT_API_USER }}
+          password: ${{ secrets.APT_API_PASSWORD }}

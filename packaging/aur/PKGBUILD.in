@@ -1,0 +1,24 @@
+pkgname=tunebench-bin
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc='Plays the latest uploads of the YouTube channels you subscribe to as one queue, oldest unheard first'
+arch=('x86_64' 'aarch64')
+url='https://github.com/v0l/tunebench'
+license=('GPL-3.0-or-later')
+depends=('alsa-lib' 'ffmpeg' 'gcc-libs' 'glibc' 'yt-dlp')
+provides=('tunebench')
+conflicts=('tunebench')
+options=('!debug')
+_asset=tunebench-v$pkgver
+source_x86_64=("$_asset-x86_64-unknown-linux-gnu.tar.gz::https://github.com/v0l/tunebench/releases/download/v$pkgver/$_asset-x86_64-unknown-linux-gnu.tar.gz")
+source_aarch64=("$_asset-aarch64-unknown-linux-gnu.tar.gz::https://github.com/v0l/tunebench/releases/download/v$pkgver/$_asset-aarch64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('@SHA256_X86_64@')
+sha256sums_aarch64=('@SHA256_AARCH64@')
+
+package() {
+    cd "$srcdir/$_asset-$CARCH-unknown-linux-gnu"
+    install -Dm755 tunebench "$pkgdir/usr/bin/tunebench"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 tunebench.desktop "$pkgdir/usr/share/applications/tunebench.desktop"
+    install -Dm644 tunebench.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/tunebench.png"
+}
