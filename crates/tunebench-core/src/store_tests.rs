@@ -58,6 +58,20 @@ fn current(s: &Store) -> Option<String> {
 }
 
 #[test]
+fn counting_enabled_channels_matches_listing_them() {
+    let d = tempfile::tempdir().unwrap();
+    let s = seeded(d.path());
+    assert_eq!(
+        s.enabled_channel_count().unwrap(),
+        s.enabled_channels().unwrap().len()
+    );
+    s.set_channel_enabled(B, false).unwrap();
+    assert_eq!(s.enabled_channel_count().unwrap(), 1);
+    s.set_channel_enabled(A, false).unwrap();
+    assert_eq!(s.enabled_channel_count().unwrap(), 0);
+}
+
+#[test]
 fn the_queue_merges_enabled_channels_oldest_first() {
     let d = tempfile::tempdir().unwrap();
     let s = seeded(d.path());

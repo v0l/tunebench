@@ -159,6 +159,8 @@ pub struct Ui {
     picture: Option<ShownPicture>,
     last: Instant,
     last_save: Instant,
+    last_frame_key: Option<u64>,
+    paced_interval: Duration,
     refresh: Option<Receiver<Result<net::RefreshRun, String>>>,
     next_refresh: Option<Instant>,
     next_refresh_waited: Option<Duration>,
@@ -224,6 +226,8 @@ impl Ui {
             },
             last: Instant::now(),
             last_save: Instant::now(),
+            last_frame_key: None,
+            paced_interval: Duration::ZERO,
             refresh: None,
             next_refresh: Some(Instant::now()),
             next_refresh_waited: None,
@@ -252,9 +256,8 @@ impl Ui {
     fn enabled_channels(&self) -> Option<usize> {
         self.app
             .store
-            .enabled_channels()
+            .enabled_channel_count()
             .ok()
-            .map(|c| c.len())
             .filter(|n| *n > 0)
     }
 
@@ -908,12 +911,14 @@ impl ApplicationHandler for Ui {
         };
         config.format = config.format.remove_srgb_suffix();
         config.view_formats = vec![];
+        config.present_mode = wgpu::PresentMode::Fifo;
         surface.configure(&gpu.device, &config);
         log::info!(
-            "window {}x{} px, surface {:?}, scale {:.2}",
+            "window {}x{} px, surface {:?}, present {:?}, scale {:.2}",
             config.width,
             config.height,
             config.format,
+            config.present_mode,
             window.scale_factor()
         );
         let renderer = match Renderer::new(gpu) {
@@ -1110,14 +1115,23 @@ impl Ui {
                 Err(e) => log::warn!("shot failed: {e}"),
             }
         }
-        if let wgpu::CurrentSurfaceTexture::Success(f)
-        | wgpu::CurrentSurfaceTexture::Suboptimal(f) = l.surface.get_current_texture()
-        {
-            let view = f.texture.create_view(&Default::default());
-            if let Err(e) = l.renderer.render_to(&p, Some((&view, l.config.format))) {
-                log::warn!("render: {e}");
+        let key = l.renderer.frame_key(&p);
+        let unchanged = key.is_some() && key == self.last_frame_key;
+        self.last_frame_key = key;
+        if !unchanged {
+            let drawn = Instant::now();
+            if let wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) = l.surface.get_current_texture()
+            {
+                let view = f.texture.create_view(&Default::default());
+                if let Err(e) = l.renderer.render_to(&p, Some((&view, l.config.format))) {
+                    log::warn!("render: {e}");
+                }
+                l.renderer.gpu.queue.present(f);
             }
-            l.renderer.gpu.queue.present(f);
+            self.paced_interval = drawn.elapsed();
+        } else {
+            std::thread::sleep(self.paced_interval);
         }
         l.window.request_redraw();
         self.live = Some(l);
@@ -1291,6 +1305,8 @@ mod tests {
             },
             last: Instant::now(),
             last_save: Instant::now(),
+            last_frame_key: None,
+            paced_interval: Duration::ZERO,
             refresh: None,
             next_refresh: Some(Instant::now()),
             next_refresh_waited: None,

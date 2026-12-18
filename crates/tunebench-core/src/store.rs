@@ -307,6 +307,18 @@ impl Store {
         rows.collect::<rusqlite::Result<_>>().map_err(err)
     }
 
+    pub fn enabled_channel_count(&self) -> Result<usize> {
+        let n: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM channels WHERE enabled = 1",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        Ok(n as usize)
+    }
+
     pub fn enabled_channels(&self) -> Result<Vec<String>> {
         Ok(self
             .channels()?

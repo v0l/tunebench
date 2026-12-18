@@ -12,7 +12,7 @@ mod playback;
 #[cfg(not(target_os = "android"))]
 pub mod player;
 #[cfg(target_os = "android")]
-#[path = "player_off.rs"]
+#[path = "player_android.rs"]
 mod player;
 mod sound;
 mod window;
