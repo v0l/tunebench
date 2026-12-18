@@ -28,27 +28,20 @@ impl Resolver for PlaybackOff {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 pub type PlatformResolver = NativeThenYtDlp;
-#[cfg(target_os = "android")]
-pub type PlatformResolver = PlaybackOff;
 
-#[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub struct Native;
 
-#[cfg(not(target_os = "android"))]
 impl Resolver for Native {
     fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
         crate::native_resolver::resolve(video_id, mode, deadline)
     }
 }
 
-#[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub struct NativeThenYtDlp;
 
-#[cfg(not(target_os = "android"))]
 impl Resolver for NativeThenYtDlp {
     fn resolve(&self, video_id: &str, mode: Mode, deadline: &Deadline) -> Run {
         let native = crate::native_resolver::resolve(video_id, mode, deadline);

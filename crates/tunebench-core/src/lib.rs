@@ -4,7 +4,6 @@ pub mod import;
 pub mod logvolume;
 pub mod migrations;
 pub mod mode;
-#[cfg(not(target_os = "android"))]
 pub mod native_resolver;
 pub mod net;
 pub mod paths;
