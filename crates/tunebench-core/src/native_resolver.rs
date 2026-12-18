@@ -39,11 +39,11 @@ fn client() -> Result<&'static RustyPipe, ResolveError> {
 
 pub fn best_audio(streams: &[AudioStream]) -> Option<&AudioStream> {
     let rank = |s: &&AudioStream| (s.codec == AudioCodec::Opus, s.bitrate);
-    streams.iter().max_by_key(rank)
+    streams.iter().filter(|s| s.url.is_some()).max_by_key(rank)
 }
 
 pub fn best_picture(streams: &[VideoStream], wanted_height: Option<u32>) -> Option<&VideoStream> {
-    let playable = |s: &&VideoStream| s.codec != VideoCodec::Unknown;
+    let playable = |s: &&VideoStream| s.codec != VideoCodec::Unknown && s.url.is_some();
     let mut with_sound: Vec<&VideoStream> = streams.iter().filter(playable).collect();
     with_sound.sort_by_key(|s| (s.height, s.bitrate));
     match wanted_height {
@@ -93,7 +93,7 @@ pub fn into_resolved(
     if let Mode::Video { height } = mode
         && let Some(v) = best_picture(&player.video_streams, height)
     {
-        let mut r = base(v.url.clone(), v.itag, "mp4");
+        let mut r = base(v.url.clone().unwrap_or_default(), v.itag, "mp4");
         r.picture = true;
         r.bitrate_kbps = Some(f64::from(v.bitrate) / BITS_PER_KILOBIT);
         return Ok(r);
@@ -101,7 +101,7 @@ pub fn into_resolved(
     let a = best_audio(&player.audio_streams)
         .ok_or_else(|| ResolveError::Bad("no audio stream".into()))?;
     let mut r = base(
-        a.url.clone(),
+        a.url.clone().unwrap_or_default(),
         a.itag,
         match a.format {
             rustypipe::model::AudioFormat::Webm => "webm",
