@@ -8,7 +8,7 @@ mod logging;
 mod picture;
 #[cfg(not(target_os = "android"))]
 mod play_check;
-mod playback;
+pub mod playback;
 #[cfg(not(target_os = "android"))]
 pub mod player;
 #[cfg(target_os = "android")]

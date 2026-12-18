@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use lumina_video_core::audio::AudioHandle;
+use lumina_video_core::audio::{AudioHandle, AudioStreamEnd};
 use lumina_video_core::frame_queue::AudioThread;
 use lumina_video_core::player::CorePlayer;
 use lumina_video_core::video::{DecodedFrame, VideoState};
@@ -303,6 +303,11 @@ impl Player {
             }
         }
         out.push(PlayerEvent::Position(self.handle.position()));
+        if let Some(AudioStreamEnd::Errored(cause)) = status.stream_end.clone() {
+            self.failed = true;
+            out.push(PlayerEvent::Failed(cause));
+            return out;
+        }
         if status.ended && !self.paused {
             let played = self.handle.samples_played();
             if self.drained_at == Some(played) {

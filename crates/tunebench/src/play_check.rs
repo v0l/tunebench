@@ -87,7 +87,7 @@ pub fn start(
             Err(e) => {
                 store.record_timing(Kind::FirstSound, now_ms(), opened.elapsed(), false)?;
                 let e = redact_urls(&e);
-                if ytdlp::open_was_refused(&e) && attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
+                if ytdlp::link_gave_out(&e) && attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
                     println!("open {attempt} refused ({e}), resolving again");
                     continue;
                 }

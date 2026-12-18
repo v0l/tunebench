@@ -9,7 +9,7 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
     ),
     (
         "REOPENS_AFTER_REFUSAL",
-        "googlevideo refuses single requests with 403 (measured 2 of about 45 opens, 0 of 30 repeats on the same URLs), so one fresh resolve and reopen is tried before a track is shown as unavailable",
+        "googlevideo hands out signed links that serve only the first megabyte and then answer every later range with 403; measured 5 of 12 fresh links for one track, so a track is reopened on a fresh link up to this many times (a chance of 0.4 per try leaves 0.4 to the fourth power, about 3 in 100, failing all four)",
     ),
     (
         "BT709_FROM_HEIGHT",

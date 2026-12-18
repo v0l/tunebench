@@ -381,12 +381,26 @@ impl<R: Resolver> Playback for LuminaPlayback<R> {
                             log::warn!("playback failed: {e}");
                         }
                         match self.pending_reopen.take() {
-                            Some(o) if o.mode.is_video() && !ytdlp::open_was_refused(&e) => {
+                            None if ytdlp::link_gave_out(&e) && self.playing.is_some() => {
+                                let p = self.playing.take().expect("checked above");
+                                let at = p.progress.position_ms();
+                                let attempt = attempt_after_stall(p.attempt, p.from_ms, at);
+                                if attempt <= ytdlp::REOPENS_AFTER_REFUSAL {
+                                    log::warn!("{} refused mid track at {at} ms: {e}", p.video_id);
+                                    reopen = Some((p.video_id, at, attempt + 1));
+                                } else {
+                                    self.events.push(PlaybackEvent::Failed {
+                                        unavailable: false,
+                                        reason: e,
+                                    });
+                                }
+                            }
+                            Some(o) if o.mode.is_video() && !ytdlp::link_gave_out(&e) => {
                                 self.fall_back_to_audio(o.video_id, o.from_ms, &e);
                                 return std::mem::take(&mut self.events);
                             }
                             Some(o)
-                                if ytdlp::open_was_refused(&e)
+                                if ytdlp::link_gave_out(&e)
                                     && o.attempt <= ytdlp::REOPENS_AFTER_REFUSAL =>
                             {
                                 reopen = Some((o.video_id, o.from_ms, o.attempt + 1));
@@ -686,6 +700,9 @@ mod tests {
         assert_eq!(attempt_after_stall(2, 0, 63_673), 1);
         assert_eq!(attempt_after_stall(2, 63_673, 63_673), 2);
         assert_eq!(attempt_after_stall(1, 63_673, 90_000), 1);
-        assert!(attempt_after_stall(2, 63_673, 63_673) > ytdlp::REOPENS_AFTER_REFUSAL);
+        let limit = ytdlp::REOPENS_AFTER_REFUSAL;
+        assert_eq!(attempt_after_stall(limit + 1, 63_673, 63_673), limit + 1);
+        assert!(attempt_after_stall(limit + 1, 63_673, 63_673) > limit);
+        assert!(attempt_after_stall(limit + 1, 0, 63_673) <= limit);
     }
 }

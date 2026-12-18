@@ -35,7 +35,7 @@ pub enum ResolveError {
     Off(String),
 }
 
-pub const REOPENS_AFTER_REFUSAL: u32 = 1;
+pub const REOPENS_AFTER_REFUSAL: u32 = 3;
 
 pub fn direct(url: &str, picture: bool) -> Resolved {
     Resolved {
@@ -58,6 +58,14 @@ pub fn direct(url: &str, picture: bool) -> Resolved {
 
 pub fn open_was_refused(player_error: &str) -> bool {
     player_error.contains("403")
+}
+
+pub fn stream_read_failed(player_error: &str) -> bool {
+    player_error.contains("Stream read failed")
+}
+
+pub fn link_gave_out(player_error: &str) -> bool {
+    open_was_refused(player_error) || stream_read_failed(player_error)
 }
 
 impl ResolveError {
@@ -340,6 +348,23 @@ mod tests {
         ));
         assert!(!open_was_refused(
             "Open failed: Invalid data found when processing input"
+        ));
+    }
+
+    #[test]
+    fn a_link_that_gave_out_mid_track_is_told_from_an_open_that_was_refused() {
+        assert!(link_gave_out(
+            "Stream read failed: decode failed: read: Input/output error"
+        ));
+        assert!(link_gave_out(
+            "audio decode failed before the first sample: Stream read failed: decode failed: read: Input/output error"
+        ));
+        assert!(link_gave_out("range request answered HTTP status 403"));
+        assert!(!link_gave_out(
+            "Open failed: Invalid data found when processing input"
+        ));
+        assert!(!open_was_refused(
+            "Stream read failed: decode failed: read: Input/output error"
         ));
     }
 
