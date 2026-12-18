@@ -45,6 +45,10 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
         "a unit fact: YouTube reports stream bitrate in bits per second and the resolved record keeps kilobits",
     ),
     (
+        "MAX_LINK_REDRAWS",
+        "a link drawn under a bad visitor id is refused past its first megabyte; 4 of 14 sampled ids were bad, so each redraw succeeds about 3 times in 4 and four redraws leave under 1 in 250 failing",
+    ),
+    (
         "MILLIS_PER_SECOND",
         "a unit fact: stream links expire in seconds and the record keeps milliseconds",
     ),

@@ -11,6 +11,7 @@ use crate::ytdlp::{ResolveError, Resolved, Run};
 
 const BITS_PER_KILOBIT: f64 = 1000.0;
 const MILLIS_PER_SECOND: i64 = 1000;
+const MAX_LINK_REDRAWS: u32 = 4;
 
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -148,9 +149,48 @@ fn resolve_inner(
     started: Instant,
 ) -> Result<Resolved, ResolveError> {
     let client = client()?;
-    let query = client.query();
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let drawn_under = runtime()
+            .block_on(client.query().get_visitor_data(false))
+            .ok();
+        let player = fetch_player(client, video_id, drawn_under.as_deref(), deadline, started)?;
+        let resolved = into_resolved(video_id, mode, &player, crate::now_ms())?;
+        let verdict = check_link(
+            &resolved.url,
+            last_byte_of(&player, mode, &resolved.url),
+            &|url, last| link_serves_byte(url, last, deadline),
+        );
+        match verdict {
+            LinkCheck::Serves | LinkCheck::Unknown => return Ok(resolved),
+            LinkCheck::Refused if attempt > MAX_LINK_REDRAWS => {
+                return Err(ResolveError::Bad(format!(
+                    "{attempt} links in a row refused the end of the stream"
+                )));
+            }
+            LinkCheck::Refused => {
+                log::warn!(
+                    "{video_id}: link refused its last byte, dropping visitor data and resolving again (try {attempt})"
+                );
+                if let Some(vd) = drawn_under.as_deref() {
+                    client.query().remove_visitor_data(vd);
+                }
+            }
+        }
+    }
+}
+
+fn fetch_player(
+    client: &RustyPipe,
+    video_id: &str,
+    visitor_data: Option<&str>,
+    deadline: &Deadline,
+    started: Instant,
+) -> Result<VideoPlayer, ResolveError> {
+    let query = client.query().visitor_data_opt(visitor_data);
     let fetch = query.player(video_id);
-    let player = runtime().block_on(async {
+    runtime().block_on(async {
         match deadline.limit {
             Some(limit) => {
                 tokio::time::timeout(limit, fetch)
@@ -163,6 +203,118 @@ fn resolve_inner(
             None => fetch.await,
         }
         .map_err(|e| classify(&e))
-    })?;
-    into_resolved(video_id, mode, &player, crate::now_ms())
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkCheck {
+    Serves,
+    Refused,
+    Unknown,
+}
+
+fn last_byte_of(player: &VideoPlayer, mode: Mode, url: &str) -> Option<u64> {
+    match mode {
+        Mode::Video { .. } => player
+            .video_streams
+            .iter()
+            .find(|s| s.url.as_deref() == Some(url))
+            .and_then(|s| s.size),
+        _ => player
+            .audio_streams
+            .iter()
+            .find(|s| s.url.as_deref() == Some(url))
+            .map(|s| s.size),
+    }
+    .filter(|n| *n > 0)
+    .map(|n| n - 1)
+}
+
+pub fn check_link(
+    url: &str,
+    last_byte: Option<u64>,
+    serves: &dyn Fn(&str, u64) -> Option<bool>,
+) -> LinkCheck {
+    let Some(last) = last_byte else {
+        return LinkCheck::Unknown;
+    };
+    match serves(url, last) {
+        Some(true) => LinkCheck::Serves,
+        Some(false) => LinkCheck::Refused,
+        None => LinkCheck::Unknown,
+    }
+}
+
+fn link_serves_byte(url: &str, last: u64, deadline: &Deadline) -> Option<bool> {
+    let agent = crate::net::agent(deadline);
+    let resp = agent
+        .get(url)
+        .header("Range", format!("bytes={last}-{last}"))
+        .call()
+        .ok()?;
+    let status = resp.status().as_u16();
+    match status {
+        200 | 206 => Some(true),
+        401 | 403 | 410 => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    fn serve_status(status: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).map(|n| n > 2).unwrap_or(false) {
+                    line.clear();
+                }
+                let _ = stream.write_all(
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .as_bytes(),
+                );
+            }
+        });
+        format!("http://127.0.0.1:{port}/x")
+    }
+
+    #[test]
+    fn a_link_is_judged_by_whether_it_serves_the_last_byte() {
+        let d = Deadline::from_history(&[]);
+        for (status, want) in [
+            ("206 Partial Content", LinkCheck::Serves),
+            ("403 Forbidden", LinkCheck::Refused),
+            ("410 Gone", LinkCheck::Refused),
+            ("503 Service Unavailable", LinkCheck::Unknown),
+        ] {
+            let url = serve_status(status);
+            let got = check_link(&url, Some(1000), &|u, last| link_serves_byte(u, last, &d));
+            assert_eq!(got, want, "{status}");
+        }
+    }
+
+    #[test]
+    fn a_link_with_no_known_size_is_not_judged() {
+        assert_eq!(
+            check_link("http://127.0.0.1:1/x", None, &|_, _| Some(false)),
+            LinkCheck::Unknown
+        );
+    }
+
+    #[test]
+    fn an_unreachable_server_does_not_condemn_the_link() {
+        let d = Deadline::from_history(&[]);
+        let got = check_link("http://127.0.0.1:1/x", Some(10), &|u, last| {
+            link_serves_byte(u, last, &d)
+        });
+        assert_eq!(got, LinkCheck::Unknown);
+    }
 }
