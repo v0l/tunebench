@@ -41,6 +41,10 @@ pub const LITERAL_LIMITS: &[(&str, &str)] = &[
     ),
     ("DAY_MS", "milliseconds in a day, a unit fact"),
     (
+        "EARLY_END_MARGIN_MS",
+        "measured on a 37 s track: normal ends land within 1 s of the stored length, cut ends land at 16 to 18 s, so one seek step cleanly separates them",
+    ),
+    (
         "BITS_PER_KILOBIT",
         "a unit fact: YouTube reports stream bitrate in bits per second and the resolved record keeps kilobits",
     ),
