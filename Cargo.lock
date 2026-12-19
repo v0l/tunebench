@@ -1471,7 +1471,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.54.0",
 ]
 
 [[package]]
@@ -2261,7 +2261,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 [[package]]
 name = "lumina-video-core"
 version = "0.2.2"
-source = "git+https://github.com/v0l/lumina-video.git?rev=f07bd3d4161a41e15f00daef4a966ae253aa35c0#f07bd3d4161a41e15f00daef4a966ae253aa35c0"
+source = "git+https://github.com/v0l/lumina-video.git?rev=46bffadd4467485ee4d98afbdb9519577972ab3a#46bffadd4467485ee4d98afbdb9519577972ab3a"
 dependencies = [
  "android-activity",
  "ash",

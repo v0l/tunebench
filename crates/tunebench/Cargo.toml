@@ -43,10 +43,10 @@ log = "0.4"
 flexi_logger = { version = "0.32", default-features = false }
 tracing = { version = "0.1", default-features = false, features = ["log", "std"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
-lumina-video-core = { default-features = false, features = ["ffmpeg", "device-audio"], git = "https://github.com/v0l/lumina-video.git", rev = "f07bd3d4161a41e15f00daef4a966ae253aa35c0" }
+lumina-video-core = { default-features = false, features = ["ffmpeg", "device-audio"], git = "https://github.com/v0l/lumina-video.git", rev = "46bffadd4467485ee4d98afbdb9519577972ab3a" }
 
 [target.'cfg(target_os = "android")'.dependencies]
-lumina-video-core = { default-features = false, git = "https://github.com/v0l/lumina-video.git", rev = "f07bd3d4161a41e15f00daef4a966ae253aa35c0" }
+lumina-video-core = { default-features = false, git = "https://github.com/v0l/lumina-video.git", rev = "46bffadd4467485ee4d98afbdb9519577972ab3a" }
 winit = { version = "0.30", features = ["android-game-activity"] }
 android-activity = { version = "0.6", features = ["game-activity"] }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }
