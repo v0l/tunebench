@@ -393,6 +393,55 @@ fn playing(skin: &Skin) -> (Renderer, Screen, Model) {
 }
 
 #[test]
+fn the_open_source_button_sits_on_the_now_playing_row_in_every_theme_at_every_size() {
+    let mut r = renderer();
+    for name in tunebench_ui::theme::PRESETS {
+        let skin = Skin::new(tunebench_ui::theme::look_for(name).theme);
+        for (w, h) in SIZES {
+            let mut screen = Screen::new(&skin);
+            let (_, hits) = screen.paint(&mut r, &skin, &model(View::Playing, 8, true), w, h);
+            let source = hits
+                .buttons
+                .iter()
+                .find(|(_, a)| *a == Action::OpenSource)
+                .unwrap_or_else(|| panic!("{name} {w}x{h}: no open source button"))
+                .0;
+            let video = hits
+                .buttons
+                .iter()
+                .find(|(_, a)| *a == Action::ToggleVideo)
+                .unwrap()
+                .0;
+            let min = scale_for(w, h).px(MIN_TOUCH_DP) - 0.5;
+            assert!(
+                source.w >= min && source.h >= min,
+                "{name} {w}x{h}: {source:?} under {min}"
+            );
+            assert!(
+                source.x >= 0.0 && source.right() <= w + 0.5,
+                "{name} {w}x{h}: {source:?} leaves the window sideways"
+            );
+            assert!(
+                source.x >= video.right(),
+                "{name} {w}x{h}: not after the video button"
+            );
+            assert!(
+                (source.y - video.y).abs() < 1.0,
+                "{name} {w}x{h}: not on the video button's row"
+            );
+            for (b, a) in &hits.buttons {
+                if *a != Action::OpenSource {
+                    assert!(
+                        !b.intersects(&source),
+                        "{name} {w}x{h}: {a:?} overlaps the button"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_volume_slider_is_a_touch_target_inside_the_window_clear_of_every_button_in_every_theme() {
     let mut r = renderer();
     for name in tunebench_ui::theme::PRESETS {

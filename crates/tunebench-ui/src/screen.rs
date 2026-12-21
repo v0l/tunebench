@@ -831,27 +831,37 @@ struct Transport {
     next: Rect,
     like: Rect,
     video: Rect,
+    source: Rect,
 }
 
 fn transport_rects(s: &Skin, x: f32, y: f32, centred_in: Option<f32>) -> Transport {
-    let small = s.theme.spacing.tab_height.max(MIN_TOUCH_DP);
-    let big = s.theme.spacing.button_height.max(small);
+    let wanted_small = s.theme.spacing.tab_height.max(MIN_TOUCH_DP);
+    let wanted_big = s.theme.spacing.button_height.max(wanted_small);
     let g = s.theme.spacing.pill_gap;
-    let total = small * 4.0 + big + g * 4.0 + gap(s) * 2.0;
+    let group = gap(s);
+    let spans = |small: f32, big: f32| small * 5.0 + big + g * 5.0 + group * 2.0;
+    let fit = centred_in
+        .map(|w| (w / spans(wanted_small, wanted_big)).min(1.0))
+        .unwrap_or(1.0);
+    let small = (wanted_small * fit).max(MIN_TOUCH_DP.min(wanted_small));
+    let big = (wanted_big * fit).max(small);
+    let total = spans(small, big);
     let x = centred_in.map_or(x, |w| x + (w - total) * 0.5);
     let mid = y + big * 0.5;
     let at = |x: f32, side: f32| Rect::new(x, mid - side * 0.5, side, side);
     let prev = at(x, small);
     let play = at(prev.right() + g, big);
     let next = at(play.right() + g, small);
-    let like = at(next.right() + g + gap(s), small);
-    let video = at(like.right() + g + gap(s), small);
+    let like = at(next.right() + g + group, small);
+    let video = at(like.right() + g + group, small);
+    let source = at(video.right() + g, small);
     Transport {
         prev,
         play,
         next,
         like,
         video,
+        source,
     }
 }
 
@@ -893,6 +903,12 @@ fn transport(
                 ChipState::Open
             },
             Action::ToggleVideo,
+        ),
+        (
+            t.source,
+            Icon::External,
+            ChipState::Rest,
+            Action::OpenSource,
         ),
     ] {
         chip(p, s, rect, state, th.accent);

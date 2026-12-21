@@ -24,9 +24,10 @@ pub enum Action {
     OpenSettings,
     CycleTheme,
     ToggleVideo,
+    OpenSource,
 }
 
-pub const ALL_ACTIONS: [Action; 20] = [
+pub const ALL_ACTIONS: [Action; 21] = [
     Action::PlayPause,
     Action::Next,
     Action::Previous,
@@ -47,6 +48,7 @@ pub const ALL_ACTIONS: [Action; 20] = [
     Action::OpenSettings,
     Action::CycleTheme,
     Action::ToggleVideo,
+    Action::OpenSource,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +100,7 @@ pub fn keymap() -> KeyMap<Action> {
         .bind(KeyName::Char('s'), Mode::Any, Action::OpenSettings)
         .bind(KeyName::Char('t'), Mode::Any, Action::CycleTheme)
         .bind(KeyName::Char('v'), Mode::Any, Action::ToggleVideo)
+        .bind(KeyName::Char('g'), Mode::Any, Action::OpenSource)
 }
 
 pub trait Playback {
@@ -159,6 +162,7 @@ pub struct App<P: Playback> {
     pub toasts: Vec<String>,
     pub export_to: std::path::PathBuf,
     pub last_export: Option<std::path::PathBuf>,
+    open_request: Option<String>,
     loaded: Option<String>,
     preload_stale: bool,
     keymap: KeyMap<Action>,
@@ -180,6 +184,7 @@ impl<P: Playback> App<P> {
             toasts: Vec::new(),
             export_to: std::env::temp_dir().join(EXPORT_FILE),
             last_export: None,
+            open_request: None,
             loaded: None,
             preload_stale: true,
             keymap: keymap(),
@@ -273,6 +278,10 @@ impl<P: Playback> App<P> {
 
     fn current_id(&self) -> Option<String> {
         self.now.as_ref().map(|n| n.track.video_id.clone())
+    }
+
+    pub fn take_open_request(&mut self) -> Option<String> {
+        self.open_request.take()
     }
 
     fn start_current(&mut self) -> Result<(), String> {
@@ -417,6 +426,18 @@ impl<P: Playback> App<P> {
                 self.set_video(on)?;
                 self.toasts
                     .push(if on { "Video on" } else { "Audio only" }.into());
+            }
+            Action::OpenSource => {
+                let track = match self.view {
+                    View::Queue => self.queue.get(self.cursor),
+                    View::Liked => self.liked.get(self.cursor),
+                    _ => self.now.as_ref().map(|n| &n.track),
+                };
+                if let Some(t) = track {
+                    log::info!("open source page of {}", t.video_id);
+                    self.toasts.push(format!("Opening {}", t.title));
+                    self.open_request = Some(tunebench_core::feed::watch_url(&t.video_id));
+                }
             }
             Action::CycleTheme => {
                 let current =
@@ -894,6 +915,7 @@ mod tests {
             Action::OpenSettings => 16,
             Action::CycleTheme => 17,
             Action::ToggleVideo => 19,
+            Action::OpenSource => 20,
         };
         let mut seen: Vec<usize> = ALL_ACTIONS.iter().map(|a| named(*a)).collect();
         seen.sort_unstable();
@@ -902,6 +924,59 @@ mod tests {
         for a in ALL_ACTIONS {
             assert!(!m.triggers_for(Mode::Any, |x| *x == a).is_empty(), "{a:?}");
         }
+    }
+
+    #[test]
+    fn g_asks_to_open_the_source_page_of_the_playing_track_and_nothing_else() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        assert_eq!(a.take_open_request(), None);
+        a.key(KeyName::Char('g'), false, 1).unwrap();
+        let np = a.now.clone().expect("a track is playing");
+        assert_eq!(
+            a.take_open_request(),
+            Some(tunebench_core::feed::watch_url(&np.track.video_id))
+        );
+        assert_eq!(a.take_open_request(), None, "the request is taken once");
+        assert!(a.toasts.last().unwrap().starts_with("Opening "));
+    }
+
+    #[test]
+    fn the_source_page_follows_the_cursor_in_the_lists_and_the_playing_track_on_now() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = app(d.path());
+        a.store.toggle_like("v2", 10).unwrap();
+        a.reload().unwrap();
+        a.act(Action::ShowLiked, 11).unwrap();
+        a.act(Action::OpenSource, 12).unwrap();
+        assert_eq!(
+            a.take_open_request(),
+            Some(tunebench_core::feed::watch_url(&a.liked[a.cursor].video_id))
+        );
+        a.act(Action::ShowQueue, 13).unwrap();
+        a.cursor = 1;
+        a.act(Action::OpenSource, 14).unwrap();
+        assert_eq!(
+            a.take_open_request(),
+            Some(tunebench_core::feed::watch_url(&a.queue[1].video_id))
+        );
+        a.act(Action::ShowPlaying, 15).unwrap();
+        a.act(Action::OpenSource, 16).unwrap();
+        let playing = a.now.as_ref().unwrap().track.video_id.clone();
+        assert_eq!(
+            a.take_open_request(),
+            Some(tunebench_core::feed::watch_url(&playing))
+        );
+    }
+
+    #[test]
+    fn with_nothing_playing_the_source_button_does_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&d.path().join("empty.db")).unwrap();
+        let mut a = App::new(s, Fake::default(), 50).unwrap();
+        a.act(Action::OpenSource, 1).unwrap();
+        assert_eq!(a.take_open_request(), None);
+        assert!(a.toasts.is_empty());
     }
 
     #[test]

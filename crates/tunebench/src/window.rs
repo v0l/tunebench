@@ -587,6 +587,12 @@ impl Ui {
         for t in self.app.toasts.drain(..) {
             self.screen.say(&t);
         }
+        if let Some(url) = self.app.take_open_request()
+            && let Err(e) = crate::opener::open_url(&url)
+        {
+            self.screen.say(&e);
+            log::warn!("{e}");
+        }
     }
 
     fn key(&mut self, k: KeyName, repeat: bool) {

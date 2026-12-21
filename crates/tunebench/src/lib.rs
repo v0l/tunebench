@@ -4,6 +4,7 @@ mod checks;
 mod cli;
 mod commands;
 mod logging;
+mod opener;
 #[cfg(not(target_os = "android"))]
 mod picture;
 #[cfg(not(target_os = "android"))]
