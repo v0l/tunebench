@@ -393,6 +393,39 @@ fn playing(skin: &Skin) -> (Renderer, Screen, Model) {
 }
 
 #[test]
+fn view_stills() {
+    let Ok(dir) = std::env::var("TB_STILLS") else {
+        return;
+    };
+    let skin = Skin::new(tunebench_ui::theme::look_for("cinema").theme);
+    for (name, view) in [
+        ("queue", View::Queue),
+        ("liked", View::Liked),
+        ("player", View::Playing),
+    ] {
+        for (w, h) in [(1280.0, 800.0), (390.0, 844.0)] {
+            let mut r = renderer();
+            let mut screen = Screen::new(&skin);
+            let m = model(view, 12, true);
+            screen.paint(&mut r, &skin, &m, w, h);
+            for _ in 0..30 {
+                screen.step(1.0 / 60.0);
+            }
+            let (p, _) = screen.paint(&mut r, &skin, &m, w, h);
+            r.render(&p).unwrap();
+            let (pw, ph, rgba) = r.read_rgba().unwrap();
+            glass_bench::render::image_out::write_png(
+                &std::path::Path::new(&dir).join(format!("{name}_{w}x{h}.png")),
+                pw,
+                ph,
+                &rgba,
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
 fn the_open_source_button_sits_on_the_now_playing_row_in_every_theme_at_every_size() {
     let mut r = renderer();
     for name in tunebench_ui::theme::PRESETS {

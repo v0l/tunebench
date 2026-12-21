@@ -1336,34 +1336,37 @@ dependencies = [
 [[package]]
 name = "glass_bench"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=120b875985d69fb7b6087359df5dbb8ef06f8beb#120b875985d69fb7b6087359df5dbb8ef06f8beb"
+source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
 dependencies = [
  "anyhow",
  "glass_bench_core",
  "glass_bench_render",
  "glass_bench_ui",
  "glass_bench_widgets",
+ "log",
+ "wgpu",
  "winit",
 ]
 
 [[package]]
 name = "glass_bench_core"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=120b875985d69fb7b6087359df5dbb8ef06f8beb#120b875985d69fb7b6087359df5dbb8ef06f8beb"
+source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
 dependencies = [
  "libm",
+ "taffy",
  "unicode-segmentation",
 ]
 
 [[package]]
 name = "glass_bench_fonts"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=120b875985d69fb7b6087359df5dbb8ef06f8beb#120b875985d69fb7b6087359df5dbb8ef06f8beb"
+source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
 
 [[package]]
 name = "glass_bench_paint"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=120b875985d69fb7b6087359df5dbb8ef06f8beb#120b875985d69fb7b6087359df5dbb8ef06f8beb"
+source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
 dependencies = [
  "bytemuck",
  "glass_bench_core",
@@ -1372,7 +1375,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_render"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=120b875985d69fb7b6087359df5dbb8ef06f8beb#120b875985d69fb7b6087359df5dbb8ef06f8beb"
+source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1389,7 +1392,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_ui"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=120b875985d69fb7b6087359df5dbb8ef06f8beb#120b875985d69fb7b6087359df5dbb8ef06f8beb"
+source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
 dependencies = [
  "glass_bench_core",
  "glass_bench_paint",
@@ -1400,7 +1403,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_widgets"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=120b875985d69fb7b6087359df5dbb8ef06f8beb#120b875985d69fb7b6087359df5dbb8ef06f8beb"
+source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
 dependencies = [
  "glass_bench_core",
  "glass_bench_paint",
@@ -4629,6 +4632,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "taffy"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53d148f24fdaab91dc43a46c92c0f7e5723ed36d5a6b1f3c7bda93203420a574"
+dependencies = [
+ "rustc-hash 2.1.5",
+ "slotmap",
+ "smallvec",
 ]
 
 [[package]]
