@@ -112,7 +112,9 @@ impl Player {
             self.first_sound = Some(after);
             out.push(PlayerEvent::FirstSound { after });
         }
-        out.push(PlayerEvent::Position(position));
+        if self.first_sound.is_some() {
+            out.push(PlayerEvent::Position(position));
+        }
         if matches!(self.core.state(), VideoState::Ended) {
             self.ended = true;
             out.push(PlayerEvent::Ended);

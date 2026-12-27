@@ -302,7 +302,9 @@ impl Player {
                 out.push(PlayerEvent::FirstSound { after });
             }
         }
-        out.push(PlayerEvent::Position(self.handle.position()));
+        if self.first_sound.is_some() {
+            out.push(PlayerEvent::Position(self.handle.position()));
+        }
         if let Some(AudioStreamEnd::Errored(cause)) = status.stream_end.clone() {
             self.failed = true;
             out.push(PlayerEvent::Failed(cause));
