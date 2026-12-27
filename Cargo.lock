@@ -1336,13 +1336,14 @@ dependencies = [
 [[package]]
 name = "glass_bench"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
+source = "git+https://github.com/v0l/glass_bench?rev=6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d#6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d"
 dependencies = [
  "anyhow",
  "glass_bench_core",
  "glass_bench_render",
  "glass_bench_ui",
  "glass_bench_widgets",
+ "jni 0.22.5",
  "log",
  "wgpu",
  "winit",
@@ -1351,7 +1352,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_core"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
+source = "git+https://github.com/v0l/glass_bench?rev=6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d#6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d"
 dependencies = [
  "libm",
  "taffy",
@@ -1361,12 +1362,12 @@ dependencies = [
 [[package]]
 name = "glass_bench_fonts"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
+source = "git+https://github.com/v0l/glass_bench?rev=6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d#6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d"
 
 [[package]]
 name = "glass_bench_paint"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
+source = "git+https://github.com/v0l/glass_bench?rev=6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d#6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d"
 dependencies = [
  "bytemuck",
  "glass_bench_core",
@@ -1375,7 +1376,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_render"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
+source = "git+https://github.com/v0l/glass_bench?rev=6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d#6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1386,13 +1387,15 @@ dependencies = [
  "log",
  "png",
  "pollster",
+ "ttf-parser",
+ "unicode-segmentation",
  "wgpu",
 ]
 
 [[package]]
 name = "glass_bench_ui"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
+source = "git+https://github.com/v0l/glass_bench?rev=6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d#6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d"
 dependencies = [
  "glass_bench_core",
  "glass_bench_paint",
@@ -1403,7 +1406,7 @@ dependencies = [
 [[package]]
 name = "glass_bench_widgets"
 version = "0.1.0"
-source = "git+https://github.com/v0l/glass_bench?rev=cbfb13b4b02e6a87a95def1e475160c72d944cb3#cbfb13b4b02e6a87a95def1e475160c72d944cb3"
+source = "git+https://github.com/v0l/glass_bench?rev=6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d#6a79a9f80a86035c9b9b1c50db9bc2673f8e7b6d"
 dependencies = [
  "glass_bench_core",
  "glass_bench_paint",
@@ -1461,7 +1464,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.54.0",
 ]
 
 [[package]]
