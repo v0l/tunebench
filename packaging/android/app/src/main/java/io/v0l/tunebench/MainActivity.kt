@@ -24,6 +24,7 @@ class MainActivity : GameActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        LuminaVideo.nativeLibrary = "tunebench"
         LuminaVideo.init(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT

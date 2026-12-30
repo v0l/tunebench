@@ -50,6 +50,8 @@ lumina-video-core = { default-features = false, features = ["ffmpeg", "device-au
 lumina-video-core = { default-features = false, git = "https://github.com/v0l/lumina-video.git", rev = "780fea7c94363b2698b1c3f6926c461e4d77a482" }
 winit = { version = "0.30", features = ["android-game-activity"] }
 android-activity = { version = "0.6", features = ["game-activity"] }
+jni = "0.22"
+rustls-platform-verifier = "0.7"
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }
 
 [lib]

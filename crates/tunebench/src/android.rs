@@ -1,6 +1,7 @@
 #![allow(unsafe_code)]
 
 use android_activity::AndroidApp;
+use jni::objects::JObject;
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::platform::android::EventLoopBuilderExtAndroid;
 
@@ -27,6 +28,22 @@ pub fn files_dir_for(app: &AndroidApp) -> Option<std::path::PathBuf> {
     app.internal_data_path()
 }
 
+fn init_certificate_verifier(app: &AndroidApp) -> jni::errors::Result<()> {
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| {
+        let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
+        let context = env
+            .call_method(
+                &activity,
+                jni::jni_str!("getApplicationContext"),
+                jni::jni_sig!(() -> android.content.Context),
+                &[],
+            )?
+            .l()?;
+        rustls_platform_verifier::android::init_with_env(env, context)
+    })
+}
+
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     let Some(files) = files_dir_for(&app) else {
@@ -44,6 +61,10 @@ fn android_main(app: AndroidApp) {
         logging::start(&dir, None, None, flexi_logger::Duplicate::Info)?;
         logging::startup_block(&dir, &store, "android window");
         drop(store);
+        match init_certificate_verifier(&app) {
+            Ok(()) => log::info!("certificate verifier: initialised"),
+            Err(e) => log::error!("certificate verifier: {}", logging::error_chain(&e)),
+        }
         let el = EventLoop::builder()
             .with_android_app(app)
             .build()

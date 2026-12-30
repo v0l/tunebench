@@ -106,6 +106,7 @@ impl Player {
         if !self.ready && !self.ready_now(&mut out) {
             return out;
         }
+        let _ = self.core.poll_new_frame();
         let position = self.core.position();
         if self.first_sound.is_none() && self.core.is_playing() && !position.is_zero() {
             let after = self.opened.elapsed();

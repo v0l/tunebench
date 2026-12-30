@@ -8,6 +8,12 @@ fun workspaceVersion(): String =
         .first { it.trimStart().startsWith("version = ") }
         .substringAfter('"').substringBefore('"')
 
+fun lockedVersion(crate: String): String =
+    rootProject.file("../../Cargo.lock").readLines()
+        .dropWhile { it != "name = \"$crate\"" }
+        .first { it.startsWith("version = ") }
+        .substringAfter('"').substringBefore('"')
+
 fun versionCodeOf(version: String): Int {
     val (major, minor, patch) = version.substringBefore('-').split('.').map { it.toInt() }
     return major * 1_000_000 + minor * 10_000 + patch * 100
@@ -79,6 +85,7 @@ android {
 
 dependencies {
     implementation(project(":lumina-video-bridge"))
+    implementation("org.rustls:rustls-platform-verifier:${lockedVersion("rustls-platform-verifier-android")}")
     implementation("androidx.media3:media3-exoplayer:1.2.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.2.1")
     implementation("androidx.media3:media3-common:1.2.1")
