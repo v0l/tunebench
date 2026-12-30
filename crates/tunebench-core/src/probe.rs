@@ -59,7 +59,7 @@ pub fn byte_offset(pos_ms: i64, resolved: &Resolved, total: Option<u64>) -> Opti
     }
     let duration = resolved.duration?.as_millis() as f64;
     let total = total?;
-    (duration > 0.0).then(|| (total as f64 * pos_ms as f64 / duration) as u64)
+    (duration > 0.0).then_some((total as f64 * pos_ms as f64 / duration) as u64)
 }
 
 pub fn probe_at(resolved: &Resolved, pos_ms: i64, limit: Option<Duration>) -> Probe {
