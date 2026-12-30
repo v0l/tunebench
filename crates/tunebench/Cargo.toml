@@ -33,7 +33,7 @@ workspace = true
 [dependencies]
 tunebench-core = { path = "../tunebench-core" }
 tunebench-ui = { path = "../tunebench-ui" }
-glass_bench = { workspace = true, features = ["bundled-fonts", "kit", "winit"] }
+glasswork = { workspace = true, features = ["bundled-fonts", "kit", "winit"] }
 winit = "0.30"
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal", "dx12"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -44,10 +44,10 @@ flexi_logger = { version = "0.32", default-features = false }
 tracing = { version = "0.1", default-features = false, features = ["log", "std"] }
 webbrowser = "1"
 [target.'cfg(not(target_os = "android"))'.dependencies]
-lumina-video-core = { default-features = false, features = ["ffmpeg", "device-audio"], git = "https://github.com/v0l/lumina-video.git", rev = "780fea7c94363b2698b1c3f6926c461e4d77a482" }
+lumina-video-core = { default-features = false, features = ["ffmpeg", "device-audio"], git = "https://github.com/v0l/lumina-video.git", rev = "b107c7a181780ec8d4fc652759fde2abd49c9d59" }
 
 [target.'cfg(target_os = "android")'.dependencies]
-lumina-video-core = { default-features = false, git = "https://github.com/v0l/lumina-video.git", rev = "780fea7c94363b2698b1c3f6926c461e4d77a482" }
+lumina-video-core = { default-features = false, git = "https://github.com/v0l/lumina-video.git", rev = "b107c7a181780ec8d4fc652759fde2abd49c9d59" }
 winit = { version = "0.30", features = ["android-game-activity"] }
 android-activity = { version = "0.6", features = ["game-activity"] }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }

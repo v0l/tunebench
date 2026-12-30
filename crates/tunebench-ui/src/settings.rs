@@ -1,4 +1,4 @@
-use glass_bench::core::settings::{Category, Row, Section, SettingsModel, Value};
+use glasswork::core::settings::{Category, Row, Section, SettingsModel, Value};
 use tunebench_core::config::{self, Key};
 use tunebench_core::store::{Channel, Store};
 
@@ -262,9 +262,9 @@ pub fn facts_from(
 mod tests {
     use super::*;
     use crate::settings_view::SettingsView;
-    use glass_bench::core::input::{Button, Event, Point};
-    use glass_bench::core::settings::RowKind;
-    use glass_bench::{Gpu, Renderer};
+    use glasswork::core::input::{Button, Event, Point};
+    use glasswork::core::settings::RowKind;
+    use glasswork::{Gpu, Renderer};
 
     fn ch(id: &str, title: &str, handle: Option<&str>, on: bool) -> Channel {
         Channel {
@@ -372,7 +372,7 @@ mod tests {
             for _ in 0..4 {
                 v.frame(&mut r, w, h, 1.0 / 60.0);
             }
-            let row = v.rect_of(glass_bench::widgets::settings::row_id(&format!(
+            let row = v.rect_of(glasswork::widgets::settings::row_id(&format!(
                 "{APPEARANCE}/{THEME}"
             )));
             let mut tap = |v: &mut SettingsView, x: f32, y: f32| {
@@ -391,7 +391,7 @@ mod tests {
             };
             tap(&mut v, row.x + row.w * 0.5, row.y + row.h * 0.5);
             for (i, name) in crate::theme::PRESETS.iter().enumerate() {
-                let opt = v.rect_of(glass_bench::widgets::settings::option_id(i));
+                let opt = v.rect_of(glasswork::widgets::settings::option_id(i));
                 assert!(
                     opt.w > 0.0 && opt.x + opt.w <= w,
                     "option {name} fits at {w}x{h}, got {opt:?}"

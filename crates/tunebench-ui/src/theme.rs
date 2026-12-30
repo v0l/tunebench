@@ -1,5 +1,5 @@
-use glass_bench::core::Color;
-use glass_bench::ui::{
+use glasswork::core::Color;
+use glasswork::ui::{
     FrameStyleOverride, Framed, Fx, Insets, Look, Stack, Surface, SurfaceStyle, Theme, Tone,
 };
 

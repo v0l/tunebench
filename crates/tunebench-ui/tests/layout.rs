@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use glass_bench::core::gestures::{Pointer, PointerEvent};
-use glass_bench::core::input::Point;
-use glass_bench::core::scale::MIN_TOUCH_DP;
-use glass_bench::render::Quality;
-use glass_bench::render::governor::Ladder;
-use glass_bench::{Gpu, Renderer, Skin, Theme};
+use glasswork::core::gestures::{Pointer, PointerEvent};
+use glasswork::core::input::Point;
+use glasswork::core::scale::MIN_TOUCH_DP;
+use glasswork::render::Quality;
+use glasswork::render::governor::Ladder;
+use glasswork::{Gpu, Renderer, Skin, Theme};
 use tunebench_ui::app::{Action, View};
 use tunebench_ui::screen::{Model, NO_CHANNELS_HINT, Now, Row, Screen, VolumeModel, scale_for};
 
@@ -303,7 +303,7 @@ fn a_touch_drag_scrolls_and_a_fling_carries_further_then_stops() {
 
 #[test]
 fn a_picture_keeps_its_aspect_and_is_letterboxed_inside_the_area() {
-    use glass_bench::Rect;
+    use glasswork::Rect;
     use tunebench_ui::screen::contain;
     let area = Rect::new(10.0, 20.0, 400.0, 225.0);
     let wide = contain((1920, 1080), area);
@@ -335,7 +335,7 @@ fn mid_scroll_stills() {
         let (p, _) = screen.paint(&mut r, &skin, &m, w, h);
         r.render(&p).unwrap();
         let (pw, ph, rgba) = r.read_rgba().unwrap();
-        glass_bench::render::image_out::write_png(
+        glasswork::render::image_out::write_png(
             &std::path::Path::new(&dir).join(format!("scroll_{w}x{h}.png")),
             pw,
             ph,
@@ -414,7 +414,7 @@ fn view_stills() {
             let (p, _) = screen.paint(&mut r, &skin, &m, w, h);
             r.render(&p).unwrap();
             let (pw, ph, rgba) = r.read_rgba().unwrap();
-            glass_bench::render::image_out::write_png(
+            glasswork::render::image_out::write_png(
                 &std::path::Path::new(&dir).join(format!("{name}_{w}x{h}.png")),
                 pw,
                 ph,
@@ -576,7 +576,7 @@ fn volume_stills() {
             r.render(&p).unwrap();
             let (pw, ph, rgba) = r.read_rgba().unwrap();
             let file = format!("volume_{name}_{w}x{h}.png");
-            glass_bench::render::image_out::write_png(
+            glasswork::render::image_out::write_png(
                 &std::path::Path::new(&dir).join(file),
                 pw,
                 ph,

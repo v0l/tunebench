@@ -1,5 +1,5 @@
-use glass_bench::core::input::KeyName;
-use glass_bench::core::keymap::{Dispatch, KeyMap, Mode, RemoteButton};
+use glasswork::core::input::KeyName;
+use glasswork::core::keymap::{Dispatch, KeyMap, Mode, RemoteButton};
 use tunebench_core::store::{Context, NowPlaying, Store, Track};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

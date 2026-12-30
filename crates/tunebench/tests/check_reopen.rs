@@ -2,29 +2,25 @@
 
 mod common;
 
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-const OPENS_TO_ZERO: u64 = 3;
 
 fn tone() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.webm")
 }
 
-fn check(refusals: u64) -> (String, bool, Vec<String>) {
+fn check(refused: fn(reopens: u64, past_a_third: bool) -> bool) -> (String, bool, Vec<String>) {
     let total = std::fs::metadata(tone()).unwrap().len();
-    let opens = Arc::new(AtomicU64::new(0));
-    let counter = opens.clone();
-    let server = common::serve_refusing(&tone(), move |_, start, end| {
-        if start == 0 {
-            counter.fetch_add(1, Ordering::SeqCst);
-        }
-        end >= total / 3 && counter.load(Ordering::SeqCst) <= refusals * OPENS_TO_ZERO
+    let reopens = Arc::new(AtomicU64::new(0));
+    let seen = reopens.clone();
+    let server = common::serve_refusing(&tone(), move |_, _, end| {
+        refused(seen.load(Ordering::SeqCst), end >= total / 3)
     });
     let dir = tempfile::tempdir().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_tunebench"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tunebench"))
         .env("TUNEBENCH_CONFIG_DIR", dir.path())
         .env("RUST_BACKTRACE", "0")
         .args([
@@ -37,21 +33,35 @@ fn check(refusals: u64) -> (String, bool, Vec<String>) {
             "--seconds",
             "19",
         ])
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
-    let text =
-        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-    let lines = text
-        .lines()
-        .filter(|l| l.starts_with("reopening "))
-        .map(str::to_string)
-        .collect();
-    (text, out.status.success(), lines)
+    let mut stderr = child.stderr.take().unwrap();
+    let errors = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stderr.read_to_end(&mut bytes).unwrap();
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    let mut text = String::new();
+    let mut lines = Vec::new();
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        let line = line.unwrap();
+        if line.starts_with("reopening ") {
+            reopens.fetch_add(1, Ordering::SeqCst);
+            lines.push(line.clone());
+        }
+        text.push_str(&line);
+        text.push('\n');
+    }
+    let ok = child.wait().unwrap().success();
+    text.push_str(&errors.join().unwrap());
+    (text, ok, lines)
 }
 
 #[test]
 fn a_check_whose_link_is_refused_twice_reopens_at_the_position_and_reaches_the_end() {
-    let (text, ok, lines) = check(2);
+    let (text, ok, lines) = check(|reopens, past_a_third| reopens < 2 && past_a_third);
     assert!(ok, "{text}");
     assert!(text.contains("ended:"), "{text}");
     assert!(lines.len() >= 2, "{lines:?}");
@@ -70,7 +80,7 @@ fn a_check_whose_link_is_refused_twice_reopens_at_the_position_and_reaches_the_e
 
 #[test]
 fn a_check_whose_link_is_always_refused_gives_up_after_the_reopen_limit() {
-    let (text, ok, lines) = check(u64::MAX);
+    let (text, ok, lines) = check(|reopens, past_a_third| reopens > 0 || past_a_third);
     assert!(!ok, "{text}");
     assert_eq!(
         lines.len() as u32,
