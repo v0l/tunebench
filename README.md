@@ -16,7 +16,7 @@ The phone layout:
 
 ## Install
 
-Download a package from the [releases page](https://github.com/v0l/tunebench/releases): a `.deb` or tarball for Linux (x86_64 and arm64, Ubuntu 24.04 or newer) or the signed APK for Android. macOS (`.dmg`) and Windows (`.msi`) packages are built by the same workflow but only appear once lumina-video builds on those systems.
+Download a package from the [releases page](https://github.com/v0l/tunebench/releases): a `.deb` or tarball for Linux (x86_64 and arm64, Ubuntu 24.04 or newer) or the signed APK for Android. macOS (`.dmg`) and Windows (`.msi`) packages are built by the same workflow and are left out of a release if their build fails.
 
 tunebench needs [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on your `PATH`. The `.deb` depends on it. On macOS and Windows install it yourself.
 
