@@ -1,12 +1,12 @@
-use glass_bench::core::input::{Event, KeyName, Mods};
-use glass_bench::core::nav::NavStack;
-use glass_bench::core::settings::{Layout, Value, layout_for_size};
-use glass_bench::render::Renderer;
-use glass_bench::widgets::settings::Page;
-use glass_bench::widgets::{
+use glasswork::core::input::{Event, KeyName, Mods};
+use glasswork::core::nav::NavStack;
+use glasswork::core::settings::{Layout, Value, layout_for_size};
+use glasswork::render::Renderer;
+use glasswork::widgets::settings::Page;
+use glasswork::widgets::{
     Align, BackKind, Id, Look, Query, Responses, SettingsChange, SettingsScreen, Space, Tree, Ui,
 };
-use glass_bench::{Painter, Rect};
+use glasswork::{Painter, Rect};
 
 use crate::screen::scale_for;
 use crate::settings::{Facts, Request, SEARCH, model, request};
@@ -149,10 +149,9 @@ impl SettingsView {
         if !self.focused_once {
             self.focused_once = true;
             if self.screen.columns || self.screen.page == Page::Categories {
-                self.ui
-                    .set_focus(glass_bench::widgets::settings::category_id(
-                        self.screen.active_category(),
-                    ));
+                self.ui.set_focus(glasswork::widgets::settings::category_id(
+                    self.screen.active_category(),
+                ));
             }
         }
         if typed != self.query {
@@ -202,7 +201,7 @@ impl SettingsView {
             return None;
         }
         let picked = match &self.screen.model.row(crate::settings::THEME)?.kind {
-            glass_bench::core::settings::RowKind::Picker { selected, .. } => *selected,
+            glasswork::core::settings::RowKind::Picker { selected, .. } => *selected,
             _ => return None,
         };
         let name = crate::theme::PRESETS.get(picked)?.to_string();

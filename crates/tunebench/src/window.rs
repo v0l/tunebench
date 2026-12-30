@@ -5,11 +5,11 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use crate::sound::OutputDevice;
-use glass_bench::core::gestures::{Gesture, Pointer, PointerEvent};
-use glass_bench::core::input::{Button, Event, KeyName, Point};
-use glass_bench::render::image_out::write_png;
-use glass_bench::winit_keys::key_name_physical;
-use glass_bench::{Gpu, Painter, Rect, Renderer, Skin};
+use glasswork::core::gestures::{Gesture, Pointer, PointerEvent};
+use glasswork::core::input::{Button, Event, KeyName, Point};
+use glasswork::render::image_out::write_png;
+use glasswork::winit_keys::key_name_physical;
+use glasswork::{Gpu, Painter, Rect, Renderer, Skin};
 use tunebench_core::net;
 use tunebench_core::store::Store;
 use tunebench_core::timing::Kind;
@@ -83,7 +83,7 @@ fn key_by_name(k: &str) -> Option<KeyName> {
     })
 }
 
-type Texture = Option<(glass_bench::TextureId, (u32, u32))>;
+type Texture = Option<(glasswork::TextureId, (u32, u32))>;
 type Decoded = Option<(u32, u32, Vec<u8>)>;
 
 type RefreshDone = Receiver<Result<net::RefreshRun, String>>;
@@ -136,7 +136,7 @@ fn load_thumb(path: &Path, url: Option<&str>) -> Decoded {
 }
 
 struct ShownPicture {
-    tex: glass_bench::TextureId,
+    tex: glasswork::TextureId,
     size: (u32, u32),
 }
 
@@ -1264,7 +1264,7 @@ mod tests {
             tunebench_core::config::set(&u.app.store, Key::Theme, theme).unwrap();
             u.apply_theme();
             for (w, h) in [(1280u32, 800u32), (390, 844)] {
-                let gpu = std::sync::Arc::new(glass_bench::Gpu::headless().unwrap());
+                let gpu = std::sync::Arc::new(glasswork::Gpu::headless().unwrap());
                 let mut r = Renderer::new(gpu).unwrap();
                 let tex = r.create_texture(picture.width, picture.height, &picture.rgba);
                 u.picture = Some(ShownPicture {
@@ -1354,7 +1354,7 @@ mod tests {
                 .unwrap()
                 .frame(&mut r, 1280.0, 800.0, 1.0 / 60.0);
         }
-        let row = glass_bench::widgets::Id::new("settings-row")
+        let row = glasswork::widgets::Id::new("settings-row")
             .child(tunebench_ui::settings::APPEARANCE)
             .child(tunebench_ui::settings::THEME);
         let rect = ui.settings.as_ref().unwrap().rect_of(row);
@@ -1384,7 +1384,7 @@ mod tests {
                 .settings
                 .as_ref()
                 .unwrap()
-                .rect_of(glass_bench::widgets::settings::option_id(2));
+                .rect_of(glasswork::widgets::settings::option_id(2));
             assert!(
                 o.w > 0.0,
                 "the neon option is on screen after the row tap, page {:?}",

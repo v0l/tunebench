@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 cd "$(dirname "$0")/.."
-owned='lumina-video|glass_bench|hwmedia'
+owned='lumina-video|glasswork|hwmedia'
 fail=0
 if grep -nE "^\[patch" Cargo.toml crates/*/Cargo.toml; then fail=1; fi
 if grep -nE "($owned).*branch *=" Cargo.toml crates/*/Cargo.toml; then fail=1; fi

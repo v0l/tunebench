@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use glass_bench::core::input::{Button, Event, KeyName, Point};
-use glass_bench::core::settings::RowKind;
-use glass_bench::widgets::settings::{category_id, row_id};
-use glass_bench::{Gpu, Renderer};
+use glasswork::core::input::{Button, Event, KeyName, Point};
+use glasswork::core::settings::RowKind;
+use glasswork::widgets::settings::{category_id, row_id};
+use glasswork::{Gpu, Renderer};
 use tunebench_core::store::Channel;
 use tunebench_ui::settings::{DAY_MS, Facts, Request};
 use tunebench_ui::settings_view::{Closed, SettingsView, back_id, search_id};
@@ -69,7 +69,7 @@ fn tap(v: &mut SettingsView, x: f32, y: f32) {
     });
 }
 
-fn tap_id(v: &mut SettingsView, id: glass_bench::widgets::Id) {
+fn tap_id(v: &mut SettingsView, id: glasswork::widgets::Id) {
     let r = v.rect_of(id);
     assert!(r.w > 0.0 && r.h > 0.0, "{id:?} is not on screen");
     tap(v, r.x + r.w * 0.5, r.y + r.h * 0.5);

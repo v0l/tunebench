@@ -6,7 +6,7 @@ Plays the latest uploads of the YouTube channels you subscribe to as one queue, 
 
 There is no login, no cookies and no account API. You import your subscriptions once from a file, uploads come from each channel's public feed, and `yt-dlp` resolves the stream. Nothing is downloaded or stored.
 
-Part of the [bench suite](https://github.com/v0l/bench-suite). Built on [lumina-video](https://github.com/v0l/lumina-video) for playback and [glass_bench](https://github.com/v0l/glass_bench) for the UI.
+Part of the [bench suite](https://github.com/v0l/bench-suite). Built on [lumina-video](https://github.com/v0l/lumina-video) for playback and [glasswork](https://github.com/v0l/glasswork) for the UI.
 
 ![tunebench](docs/screenshot.png)
 
@@ -16,7 +16,7 @@ The phone layout:
 
 ## Install
 
-Download a package from the [releases page](https://github.com/v0l/tunebench/releases): a `.deb` or tarball for Linux (x86_64 and arm64, Ubuntu 24.04 or newer) or the signed APK for Android. macOS (`.dmg`) and Windows (`.msi`) packages are built by the same workflow but only appear once lumina-video builds on those systems.
+Download a package from the [releases page](https://github.com/v0l/tunebench/releases): a `.deb` or tarball for Linux (x86_64 and arm64, Ubuntu 24.04 or newer) or the signed APK for Android. macOS (`.dmg`) and Windows (`.msi`) packages are built by the same workflow and are left out of a release if their build fails.
 
 tunebench needs [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on your `PATH`. The `.deb` depends on it. On macOS and Windows install it yourself.
 
@@ -102,7 +102,7 @@ A release is a pushed `v*` tag. CI builds every package and publishes them with 
 
 The Android job needs the secrets `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_PASSWORD` and `SIGNING_KEY_ALIAS`. A tag build with them missing fails on purpose.
 
-`scripts/check-pins.sh` checks that lumina-video, glass_bench and hwmedia each come from one pinned revision. `scripts/make-icons.py` regenerates the `.ico`, `.icns` and Linux icon from the same artwork as `assets/icon.svg`.
+`scripts/check-pins.sh` checks that lumina-video, glasswork and hwmedia each come from one pinned revision. `scripts/make-icons.py` regenerates the `.ico`, `.icns` and Linux icon from the same artwork as `assets/icon.svg`.
 
 ## Licence
 

@@ -1,10 +1,10 @@
-use glass_bench::core::gestures::{Gesture, Gestures, PointerEvent};
-use glass_bench::core::input::{Command, Point};
-use glass_bench::core::scale::{COMPACT_WIDTH_DP, MIN_TOUCH_DP};
-use glass_bench::core::scroll::{Axis, FocusVia};
-use glass_bench::render::Renderer;
-use glass_bench::ui::ScrollController;
-use glass_bench::ui::{
+use glasswork::core::gestures::{Gesture, Gestures, PointerEvent};
+use glasswork::core::input::{Command, Point};
+use glasswork::core::scale::{COMPACT_WIDTH_DP, MIN_TOUCH_DP};
+use glasswork::core::scroll::{Axis, FocusVia};
+use glasswork::render::Renderer;
+use glasswork::ui::ScrollController;
+use glasswork::ui::{
     ChipState, ColumnWidth, CoverLayer, Glow, Glyph, Hint, Icon, ListMetrics, ListView, SeekSpec,
     Segment, SegmentedConfig, SegmentedState, SliderLayout, SliderSpec, SliderState, TextMeasure,
     ThemedText, ToastConfig, ToastStack, chip, chip_ink, chip_label, cover_image, cover_layers,
@@ -12,7 +12,7 @@ use glass_bench::ui::{
     layout_segments, layout_toasts_broken, list_view, measure_segments, measure_toasts, message_in,
     seek_bar, seek_times, segmented_control, slider, slider_layout, themed_text, toast_stack,
 };
-use glass_bench::{Color, Painter, Rect, Scale, Skin, TextAlign, TextStyle, TextureId};
+use glasswork::{Color, Painter, Rect, Scale, Skin, TextAlign, TextStyle, TextureId};
 
 use crate::app::{Action, View};
 
@@ -1160,7 +1160,7 @@ fn hints(
 #[cfg(test)]
 mod hint_tests {
     use super::*;
-    use glass_bench::Theme;
+    use glasswork::Theme;
 
     fn screen() -> Screen {
         Screen::new(&Skin::new(Theme::cinema()))
